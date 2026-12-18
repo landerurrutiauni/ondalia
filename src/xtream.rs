@@ -1,0 +1,435 @@
+//! Cliente de la API Xtream Codes (`player_api.php`).
+//!
+//! Los paneles Xtream no son consistentes con los tipos (ids como número o como
+//! texto, episodios como objeto o como array), así que se trabaja sobre
+//! `serde_json::Value` con funciones de extracción tolerantes.
+
+use std::collections::{BTreeMap, HashMap};
+
+use base64::Engine as _;
+use serde_json::Value;
+use ureq::Agent;
+
+use crate::model::{Item, Kind, UNCATEGORIZED};
+use crate::net;
+use crate::util::{percent_encode_segment, unix_to_date};
+
+#[derive(Clone, Debug)]
+pub struct Creds {
+    pub base: String,
+    pub user: String,
+    pub pass: String,
+    /// Formato de los directos: `ts` o `m3u8`.
+    pub output: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Account {
+    pub status: String,
+    pub expires: Option<String>,
+    pub active_cons: String,
+    pub max_connections: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Episode {
+    pub title: String,
+    pub url: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Season {
+    pub name: String,
+    pub episodes: Vec<Episode>,
+}
+
+#[derive(Clone, Debug)]
+pub struct EpgEntry {
+    pub start: String,
+    pub end: String,
+    pub start_ts: Option<i64>,
+    pub end_ts: Option<i64>,
+    pub title: String,
+    pub description: String,
+}
+
+impl EpgEntry {
+    /// Progreso 0..1 si el programa se está emitiendo ahora.
+    pub fn progress(&self, now: i64) -> Option<f32> {
+        let (s, e) = (self.start_ts?, self.end_ts?);
+        (e > s && now >= s && now < e).then(|| (now - s) as f32 / (e - s) as f32)
+    }
+}
+
+pub struct Loaded {
+    pub items: Vec<Item>,
+    pub category_order: [Vec<String>; 3],
+    pub account: Account,
+    pub warnings: Vec<String>,
+}
+
+impl Creds {
+    pub fn new(server: &str, user: &str, pass: &str, output: &str) -> Self {
+        Self {
+            base: normalize_server(server),
+            user: user.trim().to_owned(),
+            pass: pass.trim().to_owned(),
+            output: if output == "m3u8" { "m3u8" } else { "ts" }.to_owned(),
+        }
+    }
+
+    fn api(
+        &self,
+        agent: &Agent,
+        action: Option<&str>,
+        extra: &[(&str, &str)],
+    ) -> Result<Value, String> {
+        let url = format!("{}/player_api.php", self.base);
+        let mut query: Vec<(&str, &str)> = vec![("username", &self.user), ("password", &self.pass)];
+        if let Some(a) = action {
+            query.push(("action", a));
+        }
+        query.extend_from_slice(extra);
+        let body = net::get_text_query(agent, &url, &query)?;
+        serde_json::from_str(&body).map_err(|e| {
+            format!(
+                "El servidor no devolvió JSON válido ({}): {e}",
+                action.unwrap_or("login")
+            )
+        })
+    }
+
+    fn stream_url(&self, kind: &str, id: &str, ext: &str) -> String {
+        format!(
+            "{}/{kind}/{}/{}/{id}.{ext}",
+            self.base,
+            percent_encode_segment(&self.user),
+            percent_encode_segment(&self.pass)
+        )
+    }
+}
+
+/// Acepta `servidor:puerto`, con o sin `http://`, con barra final o con
+/// `/player_api.php` / `/get.php` pegados.
+pub fn normalize_server(server: &str) -> String {
+    let mut s = server.trim();
+    if let Some((before, _)) = s.split_once('?') {
+        s = before;
+    }
+    let mut s = s.trim_end_matches('/');
+    for suffix in ["/player_api.php", "/get.php"] {
+        if let Some(stripped) = s.strip_suffix(suffix) {
+            s = stripped;
+        }
+    }
+    let s = s.trim_end_matches('/');
+    if s.contains("://") {
+        s.to_owned()
+    } else {
+        format!("http://{s}")
+    }
+}
+
+/// Si el usuario pega un enlace `get.php?username=...&password=...`,
+/// devuelve `(servidor, usuario, contraseña)`.
+pub fn parse_get_php_link(link: &str) -> Option<(String, String, String)> {
+    let (_, query) = link.trim().split_once('?')?;
+    let mut user = None;
+    let mut pass = None;
+    for pair in query.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            match k {
+                "username" => user = Some(crate::util::percent_decode(v)),
+                "password" => pass = Some(crate::util::percent_decode(v)),
+                _ => {}
+            }
+        }
+    }
+    Some((normalize_server(link), user?, pass?))
+}
+
+fn text(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.trim().to_owned(),
+        Value::Number(n) => n.to_string(),
+        Value::Bool(b) => b.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn non_empty(v: &Value) -> Option<String> {
+    Some(text(v)).filter(|s| !s.is_empty())
+}
+
+fn categories(v: &Value) -> (HashMap<String, String>, Vec<String>) {
+    let mut map = HashMap::new();
+    let mut order = Vec::new();
+    for c in v.as_array().into_iter().flatten() {
+        let id = text(&c["category_id"]);
+        let name = text(&c["category_name"]);
+        if !name.is_empty() {
+            order.push(name.clone());
+            map.insert(id, name);
+        }
+    }
+    (map, order)
+}
+
+/// Inicia sesión y descarga categorías y contenidos de los tres tipos.
+pub fn load(agent: &Agent, creds: &Creds) -> Result<Loaded, String> {
+    let login = creds.api(agent, None, &[])?;
+    let info = &login["user_info"];
+    if info.is_null() || text(&info["auth"]) == "0" {
+        return Err("Usuario o contraseña incorrectos.".into());
+    }
+    let account = Account {
+        status: non_empty(&info["status"]).unwrap_or_else(|| "?".into()),
+        expires: info["exp_date"]
+            .as_i64()
+            .or_else(|| text(&info["exp_date"]).parse().ok())
+            .map(unix_to_date),
+        active_cons: non_empty(&info["active_cons"]).unwrap_or_else(|| "0".into()),
+        max_connections: non_empty(&info["max_connections"]).unwrap_or_else(|| "?".into()),
+    };
+
+    let mut items = Vec::new();
+    let mut category_order: [Vec<String>; 3] = Default::default();
+    let mut warnings = Vec::new();
+
+    let sections = [
+        (Kind::Live, "get_live_categories", "get_live_streams"),
+        (Kind::Movie, "get_vod_categories", "get_vod_streams"),
+        (Kind::Series, "get_series_categories", "get_series"),
+    ];
+
+    for (kind, cat_action, list_action) in sections {
+        let (cat_map, order) = match creds.api(agent, Some(cat_action), &[]) {
+            Ok(v) => categories(&v),
+            Err(e) => {
+                warnings.push(e);
+                Default::default()
+            }
+        };
+        category_order[kind.idx()] = order;
+
+        let list = match creds.api(agent, Some(list_action), &[]) {
+            Ok(v) => v,
+            Err(e) if kind == Kind::Live => return Err(e),
+            Err(e) => {
+                warnings.push(format!("{}: {e}", kind.label()));
+                continue;
+            }
+        };
+
+        for entry in list.as_array().into_iter().flatten() {
+            let group = cat_map
+                .get(&text(&entry["category_id"]))
+                .cloned()
+                .unwrap_or_else(|| UNCATEGORIZED.to_owned());
+            let name = text(&entry["name"]);
+
+            let item = match kind {
+                Kind::Live => {
+                    let Some(id) = non_empty(&entry["stream_id"]) else {
+                        continue;
+                    };
+                    let mut it = Item::new(format!("live:{id}"), name, group, kind);
+                    it.url = Some(creds.stream_url("live", &id, &creds.output));
+                    it.logo = non_empty(&entry["stream_icon"]);
+                    it.epg_id = non_empty(&entry["epg_channel_id"]);
+                    it.xtream_id = Some(id);
+                    it
+                }
+                Kind::Movie => {
+                    let Some(id) = non_empty(&entry["stream_id"]) else {
+                        continue;
+                    };
+                    let ext =
+                        non_empty(&entry["container_extension"]).unwrap_or_else(|| "mp4".into());
+                    let mut it = Item::new(format!("movie:{id}"), name, group, kind);
+                    it.url = Some(creds.stream_url("movie", &id, &ext));
+                    it.logo = non_empty(&entry["stream_icon"]);
+                    it.info = non_empty(&entry["rating"])
+                        .filter(|r| r != "0")
+                        .map(|r| format!("Valoración: {r}"));
+                    it.xtream_id = Some(id);
+                    it
+                }
+                Kind::Series => {
+                    let Some(id) = non_empty(&entry["series_id"]) else {
+                        continue;
+                    };
+                    let mut it = Item::new(format!("series:{id}"), name, group, kind);
+                    it.logo = non_empty(&entry["cover"]);
+                    it.info = non_empty(&entry["plot"]);
+                    it.xtream_id = Some(id);
+                    it
+                }
+            };
+            items.push(item);
+        }
+    }
+
+    Ok(Loaded {
+        items,
+        category_order,
+        account,
+        warnings,
+    })
+}
+
+/// Temporadas y episodios de una serie.
+pub fn series_info(agent: &Agent, creds: &Creds, series_id: &str) -> Result<Vec<Season>, String> {
+    let v = creds.api(agent, Some("get_series_info"), &[("series_id", series_id)])?;
+
+    // Clave numérica para ordenar "1", "2", "10" correctamente.
+    let mut by_season: BTreeMap<(u32, String), Vec<Value>> = BTreeMap::new();
+    let mut push = |season: String, ep: &Value| {
+        let n = season.parse().unwrap_or(u32::MAX);
+        by_season.entry((n, season)).or_default().push(ep.clone());
+    };
+
+    match &v["episodes"] {
+        Value::Object(map) => {
+            for (season, eps) in map {
+                for ep in eps.as_array().into_iter().flatten() {
+                    push(season.clone(), ep);
+                }
+            }
+        }
+        Value::Array(arr) => {
+            for x in arr {
+                match x {
+                    Value::Array(inner) => {
+                        for ep in inner {
+                            push(text(&ep["season"]), ep);
+                        }
+                    }
+                    ep => push(text(&ep["season"]), ep),
+                }
+            }
+        }
+        _ => {}
+    }
+
+    let seasons: Vec<Season> = by_season
+        .into_iter()
+        .map(|((_, season), eps)| {
+            let mut episodes: Vec<(u32, Episode)> = eps
+                .iter()
+                .filter_map(|ep| {
+                    let id = non_empty(&ep["id"])?;
+                    let ext = non_empty(&ep["container_extension"]).unwrap_or_else(|| "mp4".into());
+                    let num = text(&ep["episode_num"]);
+                    let title =
+                        non_empty(&ep["title"]).unwrap_or_else(|| format!("Episodio {num}"));
+                    Some((
+                        num.parse().unwrap_or(u32::MAX),
+                        Episode {
+                            title,
+                            url: creds.stream_url("series", &id, &ext),
+                        },
+                    ))
+                })
+                .collect();
+            episodes.sort_by_key(|(n, _)| *n);
+            Season {
+                name: if season.is_empty() {
+                    "Episodios".to_owned()
+                } else {
+                    format!("Temporada {season}")
+                },
+                episodes: episodes.into_iter().map(|(_, e)| e).collect(),
+            }
+        })
+        .filter(|s| !s.episodes.is_empty())
+        .collect();
+
+    if seasons.is_empty() {
+        Err("El servidor no devolvió episodios para esta serie.".into())
+    } else {
+        Ok(seasons)
+    }
+}
+
+/// Guía corta (ahora y siguientes) de un canal en directo.
+pub fn short_epg(agent: &Agent, creds: &Creds, stream_id: &str) -> Result<Vec<EpgEntry>, String> {
+    let v = creds.api(
+        agent,
+        Some("get_short_epg"),
+        &[("stream_id", stream_id), ("limit", "6")],
+    )?;
+    let entries = v["epg_listings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|l| EpgEntry {
+            start: hour(&text(&l["start"])),
+            end: hour(&non_empty(&l["end"]).unwrap_or_else(|| text(&l["stop"]))),
+            start_ts: text(&l["start_timestamp"]).parse().ok(),
+            end_ts: text(&l["stop_timestamp"]).parse().ok(),
+            title: decode_b64(&text(&l["title"])),
+            description: decode_b64(&text(&l["description"])),
+        })
+        .collect();
+    Ok(entries)
+}
+
+/// "2024-05-01 21:30:00" -> "21:30"
+fn hour(datetime: &str) -> String {
+    datetime
+        .split_whitespace()
+        .nth(1)
+        .map(|t| t.chars().take(5).collect())
+        .unwrap_or_else(|| datetime.to_owned())
+}
+
+/// Xtream envía título y descripción del EPG en base64.
+fn decode_b64(s: &str) -> String {
+    base64::engine::general_purpose::STANDARD
+        .decode(s.trim())
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok())
+        .unwrap_or_else(|| s.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_server() {
+        assert_eq!(normalize_server("host.tv:8080"), "http://host.tv:8080");
+        assert_eq!(normalize_server("https://host.tv/"), "https://host.tv");
+        assert_eq!(
+            normalize_server("http://host.tv:80/player_api.php?username=a"),
+            "http://host.tv:80"
+        );
+    }
+
+    #[test]
+    fn parses_get_php_link() {
+        let (s, u, p) = parse_get_php_link(
+            "http://host.tv:8080/get.php?username=juan&password=p%40ss&type=m3u_plus",
+        )
+        .unwrap();
+        assert_eq!(s, "http://host.tv:8080");
+        assert_eq!(u, "juan");
+        assert_eq!(p, "p@ss");
+    }
+
+    #[test]
+    fn builds_stream_urls() {
+        let c = Creds::new("host.tv:8080", "juan", "p@ss", "m3u8");
+        assert_eq!(
+            c.stream_url("live", "42", &c.output),
+            "http://host.tv:8080/live/juan/p%40ss/42.m3u8"
+        );
+    }
+
+    #[test]
+    fn decodes_epg_fields() {
+        assert_eq!(decode_b64("Tm90aWNpYXM="), "Noticias");
+        assert_eq!(hour("2024-05-01 21:30:00"), "21:30");
+    }
+}

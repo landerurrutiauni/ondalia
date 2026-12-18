@@ -1,0 +1,50 @@
+#EXTM3U url-tvg="https://example.com/epg.xml"
+#EXTINF:-1 tvg-id="noticias24" tvg-logo="https://placehold.co/96x96/1e3a8a/ffffff/png?text=N24" group-title="Noticias",Noticias 24 Horas
+https://example.com/live/noticias24.m3u8
+#EXTINF:-1 tvg-id="mundo" tvg-logo="https://placehold.co/96x96/0f766e/ffffff/png?text=MI" group-title="Noticias",Mundo Internacional
+https://example.com/live/mundo.m3u8
+#EXTINF:-1 tvg-id="economia" group-title="Noticias",Canal Economía
+https://example.com/live/economia.m3u8
+#EXTINF:-1 tvg-id="deportes1" tvg-logo="https://placehold.co/96x96/b91c1c/ffffff/png?text=D1" group-title="Deportes",Deportes 1 HD
+https://example.com/live/deportes1.ts
+#EXTINF:-1 tvg-id="deportes2" group-title="Deportes",Deportes 2 HD
+https://example.com/live/deportes2.ts
+#EXTINF:-1 tvg-id="motor" group-title="Deportes",Motor TV
+https://example.com/live/motor.ts
+#EXTINF:-1 tvg-id="golf" group-title="Deportes",Golf & Tenis
+https://example.com/live/golf.ts
+#EXTINF:-1 tvg-id="cine-clasico" tvg-logo="https://placehold.co/96x96/7c3aed/ffffff/png?text=CC" group-title="Cine y series",Cine Clásico
+https://example.com/live/cineclasico.m3u8
+#EXTINF:-1 tvg-id="accion" group-title="Cine y series",Acción 24/7
+https://example.com/live/accion.m3u8
+#EXTINF:-1 tvg-id="comedia" group-title="Cine y series",Comedia Central
+https://example.com/live/comedia.m3u8
+#EXTINF:-1 tvg-id="peques" tvg-logo="https://placehold.co/96x96/f59e0b/1f2937/png?text=P" group-title="Infantil",Peques TV
+https://example.com/live/peques.m3u8
+#EXTINF:-1 tvg-id="dibus" group-title="Infantil",Dibujos Animados
+https://example.com/live/dibus.m3u8
+#EXTINF:-1 tvg-id="docu" group-title="Documentales",Naturaleza Salvaje
+https://example.com/live/naturaleza.m3u8
+#EXTINF:-1 tvg-id="historia" group-title="Documentales",Canal Historia
+https://example.com/live/historia.m3u8
+#EXTINF:-1 tvg-id="ciencia" group-title="Documentales",Ciencia y Tecnología
+https://example.com/live/ciencia.m3u8
+#EXTINF:-1 tvg-id="musica" group-title="Música",Música Hits
+#EXTVLCOPT:http-user-agent=Mozilla/5.0
+https://example.com/live/musica.m3u8
+#EXTINF:-1 tvg-id="jazz" group-title="Música",Jazz & Soul
+https://example.com/live/jazz.m3u8
+#EXTINF:-1 tvg-id="int1" group-title="Internacional, Europa",Euro Channel
+https://example.com/live/euro.m3u8
+#EXTINF:-1 tvg-id="int2" group-title="Internacional, Europa",Канал Восток
+https://example.com/live/vostok.m3u8
+#EXTINF:-1 tvg-id="int3" group-title="Internacional, Europa",Ελληνικό Κανάλι
+https://example.com/live/greek.m3u8
+#EXTINF:-1 group-title="Películas",El viaje (2021)
+https://example.com/movie/demo/demo/1001.mkv
+#EXTINF:-1 group-title="Películas",La montaña (2019)
+https://example.com/movie/demo/demo/1002.mp4
+#EXTINF:-1 group-title="Series",Detectives S01E01
+https://example.com/series/demo/demo/2001.mkv
+#EXTINF:-1 group-title="Series",Detectives S01E02
+https://example.com/series/demo/demo/2002.mkv
