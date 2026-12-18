@@ -5,7 +5,7 @@
 <script lang="ts">
   import Play from '@lucide/svelte/icons/play';
   import Info from '@lucide/svelte/icons/info';
-  import type { Item, Kind } from '../lib/api';
+  import { api, type Item, type Kind, type VodInfo } from '../lib/api';
   import { app, groupName, itemName } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
   import Img from './Img.svelte';
@@ -30,8 +30,29 @@
     );
   });
 
+  // Las listas de películas de Xtream no traen fondo ni sinopsis: se piden
+  // aparte, como hace la ficha, para que el cartel luzca igual que en Series.
+  let extra = $state<VodInfo | null>(null);
+  let loading = $state(false);
+  $effect(() => {
+    const it = featured;
+    extra = null;
+    loading = false;
+    if (!it || it.kind !== 'movie' || (it.backdrop && it.plot) || app.activeSource?.kind !== 'xtream') return;
+    let alive = true;
+    loading = true;
+    api
+      .vodInfo(it.id)
+      .then((v) => alive && (extra = v))
+      .catch(() => {})
+      .finally(() => alive && (loading = false));
+    return () => (alive = false);
+  });
+  const backdrop = $derived(featured?.backdrop || extra?.backdrop || null);
+  const plot = $derived(featured?.plot || extra?.plot || '');
+
   const style = $derived(
-    featured?.backdrop && app.showLogos
+    backdrop && app.showLogos
       ? 'backdrop'
       : featured?.logo && app.showLogos
         ? featured.kind === 'live'
@@ -46,7 +67,7 @@
   <section class="billboard {style}">
     <div class="media" aria-hidden="true">
       {#if style === 'backdrop'}
-        <Img src={featured.backdrop} title="" lazy={false} />
+        <Img src={backdrop} title="" lazy={false} />
       {:else if style === 'poster'}
         <img class="blur" src={featured.logo} alt="" referrerpolicy="no-referrer" />
       {:else}
@@ -71,11 +92,11 @@
         {:else}
           {#if featured.rating}<span class="rating">★ {featured.rating}</span>{/if}
           {#if featured.year}<span>{featured.year}</span>{/if}
-          <span>{featured.genre || groupName(featured.group)}</span>
+          <span>{featured.genre || extra?.genre || groupName(featured.group)}</span>
         {/if}
       </p>
-      {#if featured.plot}
-        <p class="plot">{featured.plot}</p>
+      {#if plot}
+        <p class="plot">{plot}</p>
       {/if}
       <div class="actions">
         <button class="btn primary" onclick={() => app.playItem(featured)}>
@@ -91,8 +112,8 @@
       </div>
     </div>
 
-    {#if style === 'poster'}
-      <div class="poster"><Img src={featured.logo} title={name} lazy={false} /></div>
+    {#if style === 'poster' && !loading}
+      <div class="cover"><Img src={featured.logo} title={name} lazy={false} /></div>
     {/if}
     {#if style === 'plain'}
       <div class="mark" aria-hidden="true"><Logo size={260} wordmark={false} /></div>
@@ -240,7 +261,9 @@
     margin-top: 24px;
   }
 
-  .poster {
+  /* La portada a la derecha del cartel. No puede llamarse .poster: esa es
+     también la clase del propio cartel en su variante sin fondo. */
+  .cover {
     position: absolute;
     right: calc(var(--pad-x) + 4vw);
     top: 50%;

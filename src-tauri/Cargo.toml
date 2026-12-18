@@ -1,6 +1,6 @@
 [package]
 name = "nova-iptv"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 description = "Nova IPTV: reproductor IPTV de escritorio para listas M3U y cuentas Xtream Codes"
 
