@@ -4,17 +4,18 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, FontId, Key, Layout, Margin, Rect, RichText, Sense,
-    Stroke, StrokeKind, TextureId, Vec2, load::TexturePoll, pos2, text::LayoutJob,
-    text::TextWrapping, vec2,
+    self, Align, Align2, Color32, FontId, Key, Layout, Margin, Rect, RichText, Sense, Stroke,
+    StrokeKind, TextureId, Vec2, load::TexturePoll, pos2, vec2,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::dev::{self, DevOptions};
+use crate::icons::{self, Icon};
 use crate::model::{Item, Kind, Library, StreamHeaders};
 use crate::player::{self, Detected, PlayerChoice};
 use crate::theme::{self, Palette};
 use crate::util::{fold, now_unix, thousands};
+use crate::widgets::{self, CONTROL_H, Tone};
 use crate::xtream::{self, Account, Creds, EpgEntry, Season};
 use crate::{m3u, net};
 
@@ -221,12 +222,15 @@ pub struct IptvApp {
     confirm_delete: Option<String>,
     status: Option<(String, bool)>,
     focus_search: bool,
+    /// Columnas de la cuadrícula de pósters en el último fotograma.
+    grid_cols: usize,
     logos: LogoCache,
+    brand: egui::TextureHandle,
     dev: DevOptions,
     dev_frames: u32,
 }
 
-const ROW_H: f32 = 46.0;
+const ROW_H: f32 = 52.0;
 
 impl IptvApp {
     pub fn new(cc: &eframe::CreationContext<'_>, dev: DevOptions) -> Self {
@@ -251,6 +255,9 @@ impl IptvApp {
                 dark: !dev.light,
                 ..Default::default()
             };
+        }
+        if dev.view.as_deref() == Some("welcome") {
+            s.sources.clear();
         }
         theme::apply(&cc.egui_ctx, s.dark);
 
@@ -287,7 +294,9 @@ impl IptvApp {
             confirm_delete: None,
             status: None,
             focus_search: false,
+            grid_cols: 1,
             logos: LogoCache::default(),
+            brand: widgets::brand_texture(&cc.egui_ctx),
             dev,
             dev_frames: 0,
         };
@@ -346,7 +355,7 @@ impl IptvApp {
                     match result {
                         Ok(loaded) => {
                             let lib = loaded.library;
-                            let total = lib.items.len();
+                            let summary = summary(lib.counts);
                             if lib.counts[self.tab.idx()] == 0 {
                                 self.tab = Kind::ALL
                                     .into_iter()
@@ -358,12 +367,11 @@ impl IptvApp {
                             self.load = LoadState::Idle;
                             self.dirty = true;
                             self.status = Some(if loaded.warnings.is_empty() {
-                                (format!("{} elementos cargados", thousands(total)), false)
+                                (format!("Cargado: {summary}"), false)
                             } else {
                                 (
                                     format!(
-                                        "{} elementos cargados · avisos: {}",
-                                        thousands(total),
+                                        "Cargado: {summary}. Avisos: {}",
                                         loaded.warnings.join("; ")
                                     ),
                                     true,
@@ -481,7 +489,7 @@ impl IptvApp {
                 title,
                 headers,
             ) {
-                Ok(name) => (format!("►  «{title}» abierto en {name}"), false),
+                Ok(name) => (format!("Reproduciendo «{title}» en {name}"), false),
                 Err(e) => (e, true),
             },
         );
@@ -497,7 +505,7 @@ impl IptvApp {
                 self.play(&title, &url, &headers);
             }
             None => {
-                self.status = Some(("Elige un episodio en el panel de detalles.".into(), false));
+                self.status = Some(("Elige un episodio en el panel de la derecha.".into(), false));
             }
         }
     }
@@ -588,11 +596,13 @@ impl IptvApp {
     }
 
     fn handle_keys(&mut self, ctx: &egui::Context) {
-        let (find, down, up, enter, esc) = ctx.input(|i| {
+        let (find, down, up, left, right, enter, esc) = ctx.input(|i| {
             (
                 i.modifiers.command && i.key_pressed(Key::F),
                 i.key_pressed(Key::ArrowDown),
                 i.key_pressed(Key::ArrowUp),
+                i.key_pressed(Key::ArrowLeft),
+                i.key_pressed(Key::ArrowRight),
                 i.key_pressed(Key::Enter),
                 i.key_pressed(Key::Escape),
             )
@@ -607,18 +617,33 @@ impl IptvApp {
             self.search.clear();
             self.dirty = true;
         }
+        // En la cuadrícula, ↑↓ saltan una fila y ←→ un póster (salvo si se
+        // está escribiendo, para no robar las flechas al cuadro de texto).
+        let grid = self.tab != Kind::Live;
+        let cols = if grid { self.grid_cols.max(1) } else { 1 };
+        let typing = ctx.text_edit_focused();
+        let delta: isize = if down {
+            cols as isize
+        } else if up {
+            -(cols as isize)
+        } else if grid && right && !typing {
+            1
+        } else if grid && left && !typing {
+            -1
+        } else {
+            0
+        };
         let n = self.filtered.len();
-        if n > 0 && (down || up) {
+        if n > 0 && delta != 0 {
             let cur = self
                 .selected
                 .and_then(|idx| self.filtered.iter().position(|&i| i == idx));
             let next = match cur {
                 None => 0,
-                Some(c) if down => (c + 1).min(n - 1),
-                Some(c) => c.saturating_sub(1),
+                Some(c) => (c as isize + delta).clamp(0, n as isize - 1) as usize,
             };
             self.select(self.filtered[next], ctx);
-            self.scroll_to_row = Some(next);
+            self.scroll_to_row = Some(next / cols);
         }
         if enter && let Some(i) = self.selected {
             self.play_item(i);
@@ -673,12 +698,18 @@ impl eframe::App for IptvApp {
             self.refilter();
         }
         let p = theme::palette(self.s.dark);
+        let has_library = self.library.is_some();
 
         egui::Panel::top("top")
             .frame(
                 egui::Frame::new()
                     .fill(p.panel)
-                    .inner_margin(Margin::symmetric(16, 10))
+                    .inner_margin(Margin {
+                        left: 16,
+                        right: 16,
+                        top: 10,
+                        bottom: if has_library { 0 } else { 10 },
+                    })
                     .stroke(Stroke::new(1.0, p.stroke)),
             )
             .show(ui, |ui| self.top_bar(ui, &p));
@@ -687,31 +718,33 @@ impl eframe::App for IptvApp {
             .frame(
                 egui::Frame::new()
                     .fill(p.panel)
-                    .inner_margin(Margin::symmetric(16, 6))
+                    .inner_margin(Margin::symmetric(16, 7))
                     .stroke(Stroke::new(1.0, p.stroke)),
             )
             .show(ui, |ui| self.status_bar(ui, &p));
 
-        if self.library.is_some() {
+        if has_library {
             egui::Panel::left("groups")
                 .resizable(true)
-                .default_size(250.0)
-                .size_range(170.0..=440.0)
+                .default_size(244.0)
+                .size_range(180.0..=420.0)
                 .frame(
                     egui::Frame::new()
                         .fill(p.panel)
-                        .inner_margin(Margin::same(10)),
+                        .inner_margin(Margin::symmetric(10, 14))
+                        .stroke(Stroke::new(1.0, p.stroke)),
                 )
                 .show(ui, |ui| self.groups_panel(ui, &p));
 
             egui::Panel::right("details")
                 .resizable(true)
-                .default_size(350.0)
-                .size_range(270.0..=600.0)
+                .default_size(360.0)
+                .size_range(300.0..=620.0)
                 .frame(
                     egui::Frame::new()
                         .fill(p.panel)
-                        .inner_margin(Margin::same(16)),
+                        .inner_margin(Margin::same(18))
+                        .stroke(Stroke::new(1.0, p.stroke)),
                 )
                 .show(ui, |ui| self.details_panel(ui, &p));
         }
@@ -720,7 +753,7 @@ impl eframe::App for IptvApp {
             .frame(
                 egui::Frame::new()
                     .fill(p.bg)
-                    .inner_margin(Margin::symmetric(14, 12)),
+                    .inner_margin(Margin::symmetric(16, 14)),
             )
             .show(ui, |ui| self.center(ui, &p));
 
@@ -744,84 +777,79 @@ impl IptvApp {
     fn top_bar(&mut self, ui: &mut egui::Ui, p: &Palette) {
         let ctx = ui.ctx().clone();
         ui.horizontal(|ui| {
-            brand(ui, p);
-            ui.add_space(12.0);
+            ui.set_min_height(CONTROL_H);
+            // Marca: el mismo dibujo que el icono del programa.
+            let (rect, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
+            widgets::rounded_image(ui.painter(), rect, 0, self.brand.id(), FULL_UV);
+            ui.label(
+                RichText::new("IPTV")
+                    .font(theme::display_font(20.0))
+                    .color(p.text),
+            );
+            ui.add_space(18.0);
 
-            // Selector de fuente
-            let current = self
-                .active_source()
-                .map(|s| s.name.clone())
-                .unwrap_or_else(|| "Sin fuentes".into());
-            let mut switch_to = None;
-            egui::ComboBox::from_id_salt("source")
-                .selected_text(RichText::new(format!("📡  {current}")).strong())
-                .width(240.0)
-                .show_ui(ui, |ui| {
-                    for src in &self.s.sources {
-                        let selected = self.s.active.as_ref() == Some(&src.id);
-                        let text = RichText::new(format!("{}   ·  {}", src.name, src.badge()));
-                        if ui.selectable_label(selected, text).clicked() && !selected {
-                            switch_to = Some(src.id.clone());
-                        }
-                    }
-                    if self.s.sources.is_empty() {
-                        ui.weak("Todavía no has añadido ninguna fuente");
-                    }
-                });
-            if let Some(id) = switch_to {
-                self.s.active = Some(id);
-                self.start_load(&ctx);
-            }
-
-            if ui
-                .add(theme::primary_button("＋  Añadir fuente", p))
-                .clicked()
-            {
-                self.form = Some(SourceForm::default());
-            }
+            self.source_picker(ui, p, &ctx);
 
             let has_active = self.active_source().is_some();
             let loading = matches!(self.load, LoadState::Loading);
-            ui.add_enabled_ui(has_active, |ui| {
-                if ui
-                    .add_enabled(!loading, egui::Button::new("⟳"))
-                    .on_hover_text("Recargar la fuente")
-                    .clicked()
-                {
+            ui.add_enabled_ui(has_active && !loading, |ui| {
+                if widgets::icon_button(ui, Icon::Refresh, "Recargar la fuente", p).clicked() {
                     self.start_load(&ctx);
                 }
-                if ui.button("✏").on_hover_text("Editar la fuente").clicked()
+            });
+            ui.add_enabled_ui(has_active, |ui| {
+                if widgets::icon_button(ui, Icon::Edit, "Editar la fuente", p).clicked()
                     && let Some(src) = self.active_source()
                 {
                     self.form = Some(SourceForm::edit(src));
                 }
-                if ui.button("🗑").on_hover_text("Eliminar la fuente").clicked() {
+                if widgets::icon_button(ui, Icon::Trash, "Eliminar la fuente", p).clicked() {
                     self.confirm_delete = self.s.active.clone();
                 }
             });
+            ui.add_space(4.0);
+            if widgets::button(ui, Some(Icon::Plus), "Añadir fuente", Tone::Secondary, p).clicked()
+            {
+                self.form = Some(SourceForm::default());
+            }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button("⚙").on_hover_text("Ajustes").clicked() {
+                if widgets::icon_button(ui, Icon::Settings, "Ajustes", p).clicked() {
                     self.show_settings = true;
                     self.detected = Detected::scan();
+                }
+                let (icon, tip) = if self.s.dark {
+                    (Icon::Sun, "Usar el tema claro")
+                } else {
+                    (Icon::Moon, "Usar el tema oscuro")
+                };
+                if widgets::icon_button(ui, icon, tip, p).clicked() {
+                    self.s.dark = !self.s.dark;
+                    theme::apply(&ctx, self.s.dark);
                 }
             });
         });
 
-        if self.library.is_none() {
+        let Some(counts) = self.library.as_ref().map(|l| l.counts) else {
             return;
-        }
-        ui.add_space(8.0);
-
+        };
+        ui.add_space(4.0);
         ui.horizontal(|ui| {
-            let counts = self.library.as_ref().map(|l| l.counts).unwrap_or_default();
+            ui.spacing_mut().item_spacing.x = 2.0;
             for kind in Kind::ALL {
                 let n = counts[kind.idx()];
                 if n == 0 && kind != Kind::Live {
                     continue;
                 }
-                let text = format!("{}  {}   {}", kind.icon(), kind.label(), thousands(n));
-                if pill(ui, self.tab == kind, &text, p).clicked() && self.tab != kind {
+                let resp = widgets::tab(
+                    ui,
+                    kind_icon(kind),
+                    kind.label(),
+                    &thousands(n),
+                    self.tab == kind,
+                    p,
+                );
+                if resp.clicked() && self.tab != kind {
                     self.tab = kind;
                     self.group = GroupSel::All;
                     self.dirty = true;
@@ -829,80 +857,164 @@ impl IptvApp {
             }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if !self.search.is_empty() && ui.button("✕").on_hover_text("Borrar (Esc)").clicked()
-                {
-                    self.search.clear();
-                    self.dirty = true;
-                }
-                let resp = ui.add(
-                    egui::TextEdit::singleline(&mut self.search)
-                        .hint_text("🔍  Buscar…   Ctrl+F")
-                        .desired_width(300.0)
-                        .margin(Margin::symmetric(10, 6)),
-                );
-                if self.focus_search {
-                    resp.request_focus();
-                    self.focus_search = false;
-                }
-                if resp.changed() {
+                let width = ui.available_width().clamp(160.0, 340.0);
+                let hint = match self.tab {
+                    Kind::Live => "Buscar canales",
+                    Kind::Movie => "Buscar películas",
+                    Kind::Series => "Buscar series",
+                };
+                let focus = std::mem::take(&mut self.focus_search);
+                if widgets::search_field(ui, &mut self.search, hint, width, focus, p) {
                     self.dirty = true;
                 }
             });
         });
     }
 
+    /// Selector de fuente: botón con menú desplegable.
+    fn source_picker(&mut self, ui: &mut egui::Ui, p: &Palette, ctx: &egui::Context) {
+        let (name, badge) = match self.active_source() {
+            Some(s) => (s.name.clone(), s.badge()),
+            None => ("Sin fuentes".to_owned(), ""),
+        };
+        let (rect, resp) = ui.allocate_exact_size(vec2(260.0, CONTROL_H), Sense::click());
+        let hot = resp.hovered() || resp.has_focus();
+        let painter = ui.painter();
+        painter.rect(
+            rect,
+            widgets::RADIUS,
+            if hot { p.surface_hover } else { p.surface },
+            Stroke::new(1.0, if hot { p.text_faint } else { p.stroke }),
+            StrokeKind::Inside,
+        );
+        let cy = rect.center().y;
+        icons::paint(
+            painter,
+            Rect::from_center_size(pos2(rect.left() + 20.0, cy), vec2(16.0, 16.0)),
+            Icon::Signal,
+            p.text_weak,
+        );
+        icons::paint(
+            painter,
+            Rect::from_center_size(pos2(rect.right() - 18.0, cy), vec2(14.0, 14.0)),
+            Icon::ChevronDown,
+            p.text_weak,
+        );
+        let badge_g = widgets::layout(ui, badge, FontId::proportional(12.0));
+        let badge_x = rect.right() - 34.0 - badge_g.size().x;
+        let name_x = rect.left() + 38.0;
+        let name_g = widgets::truncated(
+            ui,
+            &name,
+            theme::semibold_font(14.0),
+            (badge_x - 10.0 - name_x).max(20.0),
+        );
+        let painter = ui.painter();
+        painter.galley(pos2(name_x, cy - name_g.size().y / 2.0), name_g, p.text);
+        painter.galley(
+            pos2(badge_x, cy - badge_g.size().y / 2.0),
+            badge_g,
+            p.text_weak,
+        );
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::ComboBox, true, format!("Fuente: {name}"))
+        });
+
+        let mut switch_to = None;
+        egui::Popup::menu(&resp)
+            .width(rect.width())
+            .gap(4.0)
+            .show(|ui| {
+                ui.set_min_width(rect.width() - 12.0);
+                if self.s.sources.is_empty() {
+                    ui.label(
+                        RichText::new("Todavía no has añadido ninguna fuente").color(p.text_weak),
+                    );
+                }
+                for src in &self.s.sources {
+                    let selected = self.s.active.as_ref() == Some(&src.id);
+                    if menu_row(ui, &src.name, src.badge(), selected, p).clicked() && !selected {
+                        switch_to = Some(src.id.clone());
+                    }
+                }
+            });
+        if let Some(id) = switch_to {
+            self.s.active = Some(id);
+            self.start_load(ctx);
+        }
+    }
+
     fn status_bar(&mut self, ui: &mut egui::Ui, p: &Palette) {
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
             match &self.status {
                 Some((msg, true)) => {
-                    ui.label(RichText::new(format!("⚠  {msg}")).small().color(p.danger));
+                    inline_icon(ui, Icon::Warning, 14.0, p.danger);
+                    ui.label(RichText::new(msg).size(12.5).color(p.danger));
                 }
                 Some((msg, false)) => {
-                    ui.label(RichText::new(msg).small().color(p.text_weak));
+                    ui.label(RichText::new(msg).size(12.5).color(p.text_weak));
                 }
                 None => {
-                    ui.label(RichText::new("Listo").small().color(p.text_weak));
+                    ui.label(RichText::new("Listo").size(12.5).color(p.text_weak));
                 }
             }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let player = match self.s.player {
-                    PlayerChoice::Auto => {
-                        if self.detected.mpv.is_some() {
-                            "mpv (auto)"
-                        } else if self.detected.vlc.is_some() {
-                            "VLC (auto)"
-                        } else {
-                            "sin reproductor"
-                        }
-                    }
-                    PlayerChoice::Mpv => "mpv",
-                    PlayerChoice::Vlc => "VLC",
-                    PlayerChoice::Custom => "personalizado",
-                };
+                ui.spacing_mut().item_spacing.x = 18.0;
                 ui.label(
-                    RichText::new(format!("🎞  {player}"))
-                        .small()
+                    RichText::new(format!("Reproductor: {}", self.player_name()))
+                        .size(12.5)
                         .color(p.text_weak),
                 );
-
                 if let Some(acc) = &self.account {
-                    ui.separator();
-                    let active = acc.status.eq_ignore_ascii_case("active");
-                    let mut text =
-                        format!("Conexiones {}/{}", acc.active_cons, acc.max_connections);
-                    if let Some(exp) = &acc.expires {
-                        text = format!("Caduca {exp}  ·  {text}");
-                    }
-                    ui.label(RichText::new(text).small().color(p.text_weak));
                     ui.label(
-                        RichText::new(format!("● {}", acc.status))
-                            .small()
-                            .color(if active { p.ok } else { p.danger }),
+                        RichText::new(format!(
+                            "Conexiones: {} de {}",
+                            acc.active_cons, acc.max_connections
+                        ))
+                        .size(12.5)
+                        .color(p.text_weak),
                     );
+                    if let Some(exp) = &acc.expires {
+                        ui.label(
+                            RichText::new(format!("Caduca el {exp}"))
+                                .size(12.5)
+                                .color(p.text_weak),
+                        );
+                    }
+                    let active = acc.status.eq_ignore_ascii_case("active");
+                    let (text, color) = if active {
+                        ("Cuenta activa".to_owned(), p.ok)
+                    } else {
+                        (format!("Cuenta: {}", acc.status), p.danger)
+                    };
+                    ui.scope(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        ui.label(RichText::new(text).size(12.5).color(color));
+                        let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+                        ui.painter().circle_filled(r.center(), 3.5, color);
+                    });
                 }
             });
         });
+    }
+
+    fn player_name(&self) -> &'static str {
+        match self.s.player {
+            PlayerChoice::Auto => {
+                if self.detected.mpv.is_some() {
+                    "mpv"
+                } else if self.detected.vlc.is_some() {
+                    "VLC"
+                } else {
+                    "no encontrado"
+                }
+            }
+            PlayerChoice::Mpv => "mpv",
+            PlayerChoice::Vlc => "VLC",
+            PlayerChoice::Custom => "personalizado",
+        }
     }
 
     // ------------------------------------------------------------- categorías
@@ -912,43 +1024,58 @@ impl IptvApp {
         let total = lib.counts[self.tab.idx()];
         let mut clicked: Option<GroupSel> = None;
 
-        section_title(ui, "CATEGORÍAS", p);
+        ui.horizontal(|ui| {
+            ui.add_space(8.0);
+            widgets::section_label(ui, "Categorías", p);
+        });
         egui::ScrollArea::vertical()
             .id_salt(("groups", self.tab.idx()))
             .auto_shrink(false)
             .show(ui, |ui| {
-                if group_row(
+                ui.spacing_mut().item_spacing.y = 2.0;
+                if widgets::nav_row(
                     ui,
-                    "≡",
+                    Some((Icon::List, p.text_weak)),
                     "Todos",
-                    total,
+                    &thousands(total),
                     self.group == GroupSel::All,
-                    None,
                     p,
                 )
                 .clicked()
                 {
                     clicked = Some(GroupSel::All);
                 }
-                if group_row(
+                let star = if self.fav_count > 0 {
+                    (Icon::StarFilled, p.accent)
+                } else {
+                    (Icon::Star, p.text_weak)
+                };
+                if widgets::nav_row(
                     ui,
-                    "★",
+                    Some(star),
                     "Favoritos",
-                    self.fav_count,
+                    &thousands(self.fav_count),
                     self.group == GroupSel::Favorites,
-                    Some(p.star),
                     p,
                 )
                 .clicked()
                 {
                     clicked = Some(GroupSel::Favorites);
                 }
-                ui.add_space(4.0);
-                ui.separator();
-                ui.add_space(4.0);
+
+                ui.add_space(8.0);
+                let (line, _) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+                ui.painter().hline(
+                    line.x_range().shrink(10.0),
+                    line.center().y,
+                    Stroke::new(1.0, p.stroke),
+                );
+                ui.add_space(8.0);
+
                 for (name, count) in &lib.groups[self.tab.idx()] {
                     let sel = matches!(&self.group, GroupSel::Named(g) if g == name);
-                    if group_row(ui, "", name, *count, sel, None, p).clicked() {
+                    if widgets::nav_row(ui, None, name, &thousands(*count), sel, p).clicked() {
                         clicked = Some(GroupSel::Named(name.clone()));
                     }
                 }
@@ -969,15 +1096,23 @@ impl IptvApp {
             self.welcome(ui, p);
             return;
         }
+        let source_name = self
+            .active_source()
+            .map(|s| s.name.clone())
+            .unwrap_or_default();
         match &self.load {
             LoadState::Loading => {
                 centered(ui, |ui| {
-                    ui.add(egui::Spinner::new().size(36.0).color(p.accent));
-                    ui.add_space(12.0);
-                    ui.label(RichText::new("Cargando la lista…").size(16.0));
+                    ui.add(egui::Spinner::new().size(34.0).color(p.accent));
+                    ui.add_space(18.0);
                     ui.label(
-                        RichText::new("Las listas grandes pueden tardar unos segundos")
-                            .small()
+                        RichText::new(format!("Cargando «{source_name}»"))
+                            .font(theme::display_font(20.0))
+                            .color(p.text),
+                    );
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new("Las listas grandes pueden tardar unos segundos.")
                             .color(p.text_weak),
                     );
                 });
@@ -987,21 +1122,36 @@ impl IptvApp {
                 let err = err.clone();
                 let ctx = ui.ctx().clone();
                 centered(ui, |ui| {
-                    ui.label(RichText::new("⚠").size(40.0).color(p.danger));
-                    ui.add_space(6.0);
-                    ui.label(
-                        RichText::new("No se pudo cargar la fuente")
-                            .size(18.0)
-                            .strong(),
+                    widgets::empty_state(
+                        ui,
+                        Icon::Warning,
+                        &format!("No se pudo cargar «{source_name}»"),
+                        &err,
+                        p,
                     );
-                    ui.add_space(4.0);
-                    ui.label(RichText::new(&err).color(p.text_weak));
-                    ui.add_space(12.0);
-                    centered_row(ui, 290.0, |ui| {
-                        if ui.add(theme::primary_button("⟳  Reintentar", p)).clicked() {
+                    ui.add_space(20.0);
+                    centered_row(ui, 2.0 * 180.0 + 8.0, |ui| {
+                        if widgets::button_sized(
+                            ui,
+                            Some(Icon::Refresh),
+                            "Reintentar",
+                            Tone::Primary,
+                            Some(180.0),
+                            p,
+                        )
+                        .clicked()
+                        {
                             self.start_load(&ctx);
                         }
-                        if ui.button("✏  Editar fuente").clicked()
+                        if widgets::button_sized(
+                            ui,
+                            Some(Icon::Edit),
+                            "Editar la fuente",
+                            Tone::Secondary,
+                            Some(180.0),
+                            p,
+                        )
+                        .clicked()
                             && let Some(src) = self.active_source()
                         {
                             self.form = Some(SourceForm::edit(src));
@@ -1018,42 +1168,144 @@ impl IptvApp {
 
         // Cabecera
         let title = match &self.group {
-            GroupSel::All => format!("Todos · {}", self.tab.label()),
+            GroupSel::All => self.tab.label().to_owned(),
             GroupSel::Favorites => "Favoritos".to_owned(),
             GroupSel::Named(g) => g.clone(),
         };
+        let query = self.search.trim().to_owned();
+        let count = if query.is_empty() {
+            self.tab.count(self.filtered.len())
+        } else if self.filtered.len() == 1 {
+            format!("1 resultado para «{query}»")
+        } else {
+            format!(
+                "{} resultados para «{query}»",
+                thousands(self.filtered.len())
+            )
+        };
         ui.horizontal(|ui| {
-            ui.heading(title);
+            ui.add_space(4.0);
             ui.label(
-                RichText::new(format!("{} resultados", thousands(self.filtered.len())))
-                    .color(p.text_weak),
+                RichText::new(title)
+                    .font(theme::display_font(22.0))
+                    .color(p.text),
             );
+            ui.add_space(6.0);
+            ui.label(RichText::new(count).color(p.text_weak));
         });
-        ui.add_space(6.0);
+        ui.add_space(10.0);
 
         if self.filtered.is_empty() {
-            centered(ui, |ui| {
-                let (icon, msg) = match self.group {
-                    GroupSel::Favorites if self.search.is_empty() => (
-                        "☆",
-                        "Aún no tienes favoritos aquí. Pulsa la estrella de un canal para añadirlo.",
-                    ),
-                    _ => ("🔍", "No hay resultados para esta búsqueda."),
-                };
-                ui.label(RichText::new(icon).size(36.0).color(p.text_weak));
-                ui.add_space(6.0);
-                ui.label(RichText::new(msg).color(p.text_weak));
-            });
+            self.empty_results(ui, p, &query);
             return;
         }
 
-        let actions = self.channel_list(ui, p);
+        let actions = if self.tab == Kind::Live {
+            self.channel_list(ui, p)
+        } else {
+            self.poster_grid(ui, p)
+        };
         let ctx = ui.ctx().clone();
         self.apply(actions, &ctx);
     }
 
+    fn empty_results(&mut self, ui: &mut egui::Ui, p: &Palette, query: &str) {
+        let noun = match self.tab {
+            Kind::Live => "canales",
+            Kind::Movie => "películas",
+            Kind::Series => "series",
+        };
+        centered(ui, |ui| {
+            if !query.is_empty() {
+                widgets::empty_state(
+                    ui,
+                    Icon::Search,
+                    "Sin resultados",
+                    &format!("No hay {noun} que contengan «{query}» en esta categoría."),
+                    p,
+                );
+                ui.add_space(20.0);
+                centered_row(ui, 190.0, |ui| {
+                    if widgets::button_sized(
+                        ui,
+                        Some(Icon::Close),
+                        "Borrar la búsqueda",
+                        Tone::Secondary,
+                        Some(190.0),
+                        p,
+                    )
+                    .clicked()
+                    {
+                        self.search.clear();
+                        self.dirty = true;
+                    }
+                });
+            } else if self.group == GroupSel::Favorites {
+                widgets::empty_state(
+                    ui,
+                    Icon::Star,
+                    "Aún no tienes favoritos",
+                    &format!(
+                        "Pulsa la estrella de cualquiera de tus {noun} para tenerlo a mano aquí."
+                    ),
+                    p,
+                );
+                ui.add_space(20.0);
+                centered_row(ui, 190.0, |ui| {
+                    if widgets::button_sized(
+                        ui,
+                        Some(Icon::List),
+                        match self.tab {
+                            Kind::Live => "Ver todos los canales",
+                            Kind::Movie => "Ver todas las películas",
+                            Kind::Series => "Ver todas las series",
+                        },
+                        Tone::Secondary,
+                        Some(190.0),
+                        p,
+                    )
+                    .clicked()
+                    {
+                        self.group = GroupSel::All;
+                        self.dirty = true;
+                    }
+                });
+            } else {
+                widgets::empty_state(
+                    ui,
+                    Icon::Folder,
+                    "Categoría vacía",
+                    &format!("Esta categoría no tiene {noun}."),
+                    p,
+                );
+            }
+        });
+    }
+
+    fn scroll_target(&mut self, row: usize, row_h: f32, spacing: f32) -> Option<f32> {
+        let (offset, height) = self.list_view;
+        let top = row as f32 * (row_h + spacing);
+        if top < offset {
+            Some(top)
+        } else if top + row_h > offset + height {
+            Some(top + row_h - height)
+        } else {
+            None
+        }
+    }
+
     fn channel_list(&mut self, ui: &mut egui::Ui, p: &Palette) -> Vec<Action> {
         let mut actions = Vec::new();
+        const SPACING: f32 = 2.0;
+        let mut area = egui::ScrollArea::vertical()
+            .id_salt("channel_list")
+            .auto_shrink(false);
+        if let Some(row) = self.scroll_to_row.take()
+            && let Some(y) = self.scroll_target(row, ROW_H, SPACING)
+        {
+            area = area.vertical_scroll_offset(y);
+        }
+
         let Some(lib) = &self.library else {
             return actions;
         };
@@ -1065,164 +1317,351 @@ impl IptvApp {
             .and_then(|id| self.s.favorites.get(id))
             .unwrap_or(&empty);
         let show_group = !matches!(self.group, GroupSel::Named(_));
-        let spacing = ui.spacing().item_spacing.y;
-
-        let mut area = egui::ScrollArea::vertical()
-            .id_salt("channel_list")
-            .auto_shrink(false);
-        if let Some(row) = self.scroll_to_row.take() {
-            let (offset, height) = self.list_view;
-            let top = row as f32 * (ROW_H + spacing);
-            if top < offset {
-                area = area.vertical_scroll_offset(top);
-            } else if top + ROW_H > offset + height {
-                area = area.vertical_scroll_offset(top + ROW_H - height);
-            }
-        }
-
         let dark = self.s.dark;
         let show_logos = self.s.show_logos;
         let selected = self.selected;
         let logos = &mut self.logos;
+        let filtered = &self.filtered;
 
-        let out = area.show_rows(ui, ROW_H, self.filtered.len(), |ui, range| {
-            for row in range {
-                let idx = self.filtered[row];
-                let item = &lib.items[idx];
-                let fav = favs.contains(&item.id);
-                let is_sel = selected == Some(idx);
+        let out = ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = SPACING;
+            area.show_rows(ui, ROW_H, filtered.len(), |ui, range| {
+                for row in range {
+                    let idx = filtered[row];
+                    let item = &lib.items[idx];
+                    let fav = favs.contains(&item.id);
+                    let is_sel = selected == Some(idx);
 
-                let (rect, resp) =
-                    ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
-                let painter = ui.painter();
-
-                if is_sel {
-                    painter.rect_filled(rect, CornerRadius::same(10), p.selected);
-                    let bar = Rect::from_min_size(
-                        rect.left_top() + vec2(0.0, 10.0),
-                        vec2(3.0, ROW_H - 20.0),
+                    let (rect, resp) = ui.allocate_exact_size(
+                        vec2(ui.available_width() - 6.0, ROW_H),
+                        Sense::click(),
                     );
-                    painter.rect_filled(bar, CornerRadius::same(2), p.accent);
-                } else if resp.hovered() {
-                    painter.rect_filled(rect, CornerRadius::same(10), p.surface_hover);
-                }
+                    let hot = resp.hovered();
+                    let painter = ui.painter();
+                    if is_sel {
+                        painter.rect_filled(rect, 10, p.selected);
+                    } else if hot {
+                        painter.rect_filled(rect, 10, p.surface_hover);
+                    }
+                    if resp.has_focus() {
+                        painter.rect_stroke(
+                            rect,
+                            10,
+                            Stroke::new(1.5, p.accent),
+                            StrokeKind::Inside,
+                        );
+                    }
 
-                // Logo
-                let logo_rect =
-                    Rect::from_min_size(rect.left_top() + vec2(12.0, 7.0), vec2(32.0, 32.0));
-                paint_thumb(ui, logos, logo_rect, item, p, dark, show_logos);
-
-                // Estrella (zona clicable propia, a la derecha)
-                let star_rect =
-                    Rect::from_center_size(rect.right_center() - vec2(22.0, 0.0), vec2(30.0, 30.0));
-                let star = ui.interact(star_rect, resp.id.with("star"), Sense::click());
-                let star_color = if fav {
-                    p.star
-                } else if star.hovered() {
-                    p.text
-                } else if resp.hovered() || is_sel {
-                    p.text_weak
-                } else {
-                    Color32::TRANSPARENT
-                };
-                ui.painter().text(
-                    star_rect.center(),
-                    Align2::CENTER_CENTER,
-                    if fav { "★" } else { "☆" },
-                    FontId::proportional(17.0),
-                    star_color,
-                );
-                if star.clicked() {
-                    actions.push(Action::ToggleFav(item.id.clone()));
-                }
-
-                // Indicador de directo / play al pasar el ratón
-                let right_x = star_rect.left() - 8.0;
-                if resp.hovered() && item.url.is_some() {
-                    ui.painter().text(
-                        pos2(right_x, rect.center().y),
+                    // Número de canal (el elemento que da carácter a la lista).
+                    let cy = rect.center().y;
+                    painter.text(
+                        pos2(rect.left() + 46.0, cy),
                         Align2::RIGHT_CENTER,
-                        "►",
-                        FontId::proportional(14.0),
-                        p.accent,
+                        channel_number(item.num),
+                        theme::display_font(16.0),
+                        if is_sel { p.accent_text } else { p.text_weak },
                     );
-                }
 
-                // Texto
-                let text_left = logo_rect.right() + 12.0;
-                let text_w = (right_x - 24.0 - text_left).max(20.0);
-                let name = truncated(ui, &item.name, FontId::proportional(14.5), p.text, text_w);
-                if show_group {
-                    let sub = truncated(
-                        ui,
-                        &item.group,
-                        FontId::proportional(12.0),
-                        p.text_weak,
-                        text_w,
-                    );
-                    let total_h = name.size().y + sub.size().y + 1.0;
-                    let y = rect.center().y - total_h / 2.0;
-                    let sub_h = name.size().y;
-                    ui.painter().galley(pos2(text_left, y), name, p.text);
-                    ui.painter()
-                        .galley(pos2(text_left, y + sub_h + 1.0), sub, p.text_weak);
-                } else {
-                    let y = rect.center().y - name.size().y / 2.0;
-                    ui.painter().galley(pos2(text_left, y), name, p.text);
-                }
+                    let logo_rect =
+                        Rect::from_min_size(pos2(rect.left() + 58.0, cy - 18.0), vec2(36.0, 36.0));
+                    paint_thumb(ui, logos, logo_rect, item, p, dark, show_logos);
 
-                if resp.double_clicked() {
-                    actions.push(Action::Play(idx));
-                } else if resp.clicked() {
-                    actions.push(Action::Select(idx));
-                }
-                resp.context_menu(|ui| {
-                    if item.url.is_some() && ui.button("►  Reproducir").clicked() {
-                        actions.push(Action::Play(idx));
-                        ui.close();
+                    // Estrella y reproducir, con su propia zona clicable.
+                    let star_rect =
+                        Rect::from_center_size(pos2(rect.right() - 22.0, cy), vec2(30.0, 30.0));
+                    let star = ui.interact(star_rect, resp.id.with("star"), Sense::click());
+                    if fav || hot || is_sel || star.hovered() {
+                        if star.hovered() {
+                            ui.painter().rect_filled(star_rect, 7, p.surface);
+                        }
+                        let (icon, color) = if fav {
+                            (Icon::StarFilled, p.accent)
+                        } else if star.hovered() {
+                            (Icon::Star, p.text)
+                        } else {
+                            (Icon::Star, p.text_weak)
+                        };
+                        icons::paint(ui.painter(), star_rect.shrink(7.0), icon, color);
                     }
-                    let fav_text = if fav {
-                        "☆  Quitar de favoritos"
-                    } else {
-                        "★  Añadir a favoritos"
-                    };
-                    if ui.button(fav_text).clicked() {
+                    if star
+                        .on_hover_text(if fav {
+                            "Quitar de favoritos"
+                        } else {
+                            "Añadir a favoritos"
+                        })
+                        .clicked()
+                    {
                         actions.push(Action::ToggleFav(item.id.clone()));
-                        ui.close();
                     }
-                    if item.url.is_some() && ui.button("📋  Copiar URL").clicked() {
-                        actions.push(Action::CopyUrl(idx));
-                        ui.close();
+
+                    let mut right = star_rect.left() - 4.0;
+                    if hot && item.url.is_some() {
+                        let play_rect =
+                            Rect::from_center_size(pos2(right - 15.0, cy), vec2(30.0, 30.0));
+                        let play = ui.interact(play_rect, resp.id.with("play"), Sense::click());
+                        let fill = if play.hovered() { p.accent } else { p.surface };
+                        let fg = if play.hovered() { p.on_accent } else { p.text };
+                        ui.painter().rect_filled(play_rect, 7, fill);
+                        icons::paint(ui.painter(), play_rect.shrink(8.0), Icon::Play, fg);
+                        if play.on_hover_text("Reproducir").clicked() {
+                            actions.push(Action::Play(idx));
+                        }
+                        right = play_rect.left() - 4.0;
                     }
-                });
-            }
+
+                    // Nombre y categoría
+                    let text_left = logo_rect.right() + 14.0;
+                    let text_w = (right - 8.0 - text_left).max(20.0);
+                    let name_font = if is_sel {
+                        theme::semibold_font(14.5)
+                    } else {
+                        FontId::proportional(14.5)
+                    };
+                    let name = widgets::truncated(ui, &item.name, name_font, text_w);
+                    let painter = ui.painter();
+                    if show_group {
+                        let sub =
+                            widgets::truncated(ui, &item.group, FontId::proportional(12.5), text_w);
+                        let name_h = name.size().y;
+                        let y = cy - (name_h + sub.size().y) / 2.0;
+                        painter.galley(pos2(text_left, y), name, p.text);
+                        painter.galley(pos2(text_left, y + name_h), sub, p.text_weak);
+                    } else {
+                        painter.galley(pos2(text_left, cy - name.size().y / 2.0), name, p.text);
+                    }
+
+                    resp.widget_info(|| {
+                        egui::WidgetInfo::selected(egui::Role::ListItem, true, is_sel, &item.name)
+                    });
+                    if resp.double_clicked() {
+                        actions.push(Action::Play(idx));
+                    } else if resp.clicked() {
+                        actions.push(Action::Select(idx));
+                    }
+                    item_menu(&resp, item, idx, fav, &mut actions);
+                }
+            })
         });
+        let out = out.inner;
+        self.list_view = (out.state.clamped_offset().y, out.inner_rect.height());
+        actions
+    }
+
+    /// Películas y series: cuadrícula de pósters.
+    fn poster_grid(&mut self, ui: &mut egui::Ui, p: &Palette) -> Vec<Action> {
+        let mut actions = Vec::new();
+        const GAP: f32 = 18.0;
+        const MIN_W: f32 = 150.0;
+        let avail = ui.available_width() - 10.0;
+        let cols = (((avail + GAP) / (MIN_W + GAP)).floor() as usize).max(1);
+        let card_w = (avail - GAP * (cols - 1) as f32) / cols as f32;
+        let poster_h = (card_w * 1.5).round();
+        let row_h = poster_h + 50.0;
+        let n = self.filtered.len();
+        let rows = n.div_ceil(cols);
+        self.grid_cols = cols;
+
+        let mut area = egui::ScrollArea::vertical()
+            .id_salt(("poster_grid", self.tab.idx()))
+            .auto_shrink(false);
+        if let Some(row) = self.scroll_to_row.take()
+            && let Some(y) = self.scroll_target(row, row_h, GAP)
+        {
+            area = area.vertical_scroll_offset(y);
+        }
+
+        let Some(lib) = &self.library else {
+            return actions;
+        };
+        let empty = BTreeSet::new();
+        let favs = self
+            .s
+            .active
+            .as_ref()
+            .and_then(|id| self.s.favorites.get(id))
+            .unwrap_or(&empty);
+        let show_logos = self.s.show_logos;
+        let selected = self.selected;
+        let logos = &mut self.logos;
+        let filtered = &self.filtered;
+
+        let out = ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = GAP;
+            area.show_rows(ui, row_h, rows, |ui, range| {
+                for r in range {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = GAP;
+                        for c in 0..cols {
+                            let Some(&idx) = filtered.get(r * cols + c) else {
+                                break;
+                            };
+                            let item = &lib.items[idx];
+                            let fav = favs.contains(&item.id);
+                            let is_sel = selected == Some(idx);
+                            let (rect, resp) =
+                                ui.allocate_exact_size(vec2(card_w, row_h), Sense::click());
+                            let poster = Rect::from_min_size(rect.min, vec2(card_w, poster_h));
+                            let hot = resp.hovered();
+
+                            paint_poster(ui, logos, poster, item, p, show_logos);
+                            let painter = ui.painter();
+                            if hot {
+                                painter.rect_filled(poster, 10, Color32::from_black_alpha(80));
+                                if item.url.is_some() {
+                                    let c = poster.center();
+                                    painter.circle_filled(c, 26.0, p.accent);
+                                    icons::paint(
+                                        painter,
+                                        Rect::from_center_size(
+                                            c + vec2(2.0, 0.0),
+                                            vec2(22.0, 22.0),
+                                        ),
+                                        Icon::Play,
+                                        p.on_accent,
+                                    );
+                                }
+                            }
+                            if is_sel {
+                                painter.rect_stroke(
+                                    poster,
+                                    10,
+                                    Stroke::new(2.5, p.accent),
+                                    StrokeKind::Outside,
+                                );
+                            } else if resp.has_focus() {
+                                painter.rect_stroke(
+                                    poster,
+                                    10,
+                                    Stroke::new(1.5, p.accent),
+                                    StrokeKind::Outside,
+                                );
+                            }
+
+                            // Favorito, arriba a la derecha.
+                            let star_rect = Rect::from_center_size(
+                                poster.right_top() + vec2(-20.0, 20.0),
+                                vec2(30.0, 30.0),
+                            );
+                            let star = ui.interact(star_rect, resp.id.with("star"), Sense::click());
+                            if fav || hot || star.hovered() {
+                                let painter = ui.painter();
+                                painter.circle_filled(
+                                    star_rect.center(),
+                                    15.0,
+                                    Color32::from_black_alpha(if star.hovered() {
+                                        200
+                                    } else {
+                                        150
+                                    }),
+                                );
+                                let (icon, color) = if fav {
+                                    (Icon::StarFilled, p.accent)
+                                } else {
+                                    (Icon::Star, Color32::WHITE)
+                                };
+                                icons::paint(painter, star_rect.shrink(8.0), icon, color);
+                            }
+                            if star
+                                .on_hover_text(if fav {
+                                    "Quitar de favoritos"
+                                } else {
+                                    "Añadir a favoritos"
+                                })
+                                .clicked()
+                            {
+                                actions.push(Action::ToggleFav(item.id.clone()));
+                            }
+
+                            // Título y categoría
+                            let title_font = if is_sel {
+                                theme::semibold_font(14.0)
+                            } else {
+                                FontId::proportional(14.0)
+                            };
+                            let title = widgets::truncated(ui, &item.name, title_font, card_w);
+                            let sub = widgets::truncated(
+                                ui,
+                                &item.group,
+                                FontId::proportional(12.5),
+                                card_w,
+                            );
+                            let y = poster.bottom() + 10.0;
+                            let title_h = title.size().y;
+                            let painter = ui.painter();
+                            painter.galley(pos2(rect.left(), y), title, p.text);
+                            painter.galley(pos2(rect.left(), y + title_h), sub, p.text_weak);
+
+                            resp.widget_info(|| {
+                                egui::WidgetInfo::selected(
+                                    egui::Role::ListItem,
+                                    true,
+                                    is_sel,
+                                    &item.name,
+                                )
+                            });
+                            if resp.double_clicked() {
+                                actions.push(Action::Play(idx));
+                            } else if resp.clicked() {
+                                actions.push(Action::Select(idx));
+                            }
+                            item_menu(&resp, item, idx, fav, &mut actions);
+                        }
+                    });
+                }
+            })
+        });
+        let out = out.inner;
         self.list_view = (out.state.clamped_offset().y, out.inner_rect.height());
         actions
     }
 
     fn welcome(&mut self, ui: &mut egui::Ui, p: &Palette) {
+        let no_player = self.detected.mpv.is_none() && self.detected.vlc.is_none();
         centered(ui, |ui| {
-            ui.label(RichText::new("📡").size(56.0));
+            let (rect, _) = ui.allocate_exact_size(vec2(88.0, 88.0), Sense::hover());
+            widgets::rounded_image(ui.painter(), rect, 0, self.brand.id(), FULL_UV);
+            ui.add_space(22.0);
+            ui.label(
+                RichText::new("Añade tu primera fuente")
+                    .font(theme::display_font(28.0))
+                    .color(p.text),
+            );
             ui.add_space(8.0);
-            ui.label(
-                RichText::new("Bienvenido a tu reproductor IPTV")
-                    .size(24.0)
-                    .family(theme::heading_family()),
-            );
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new("Añade una lista M3U o una cuenta Xtream Codes para empezar.")
+            ui.scope(|ui| {
+                ui.set_max_width(460.0);
+                ui.label(
+                    RichText::new(
+                        "Usa el enlace M3U de tu proveedor, un archivo .m3u de tu equipo \
+                         o los datos de una cuenta Xtream Codes.",
+                    )
+                    .size(15.0)
                     .color(p.text_weak),
-            );
-            ui.add_space(18.0);
-            centered_row(ui, 268.0, |ui| {
-                if ui.add(theme::primary_button("＋  Lista M3U", p)).clicked() {
+                );
+            });
+            ui.add_space(26.0);
+            centered_row(ui, 2.0 * 210.0 + 10.0, |ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                if widgets::button_sized(
+                    ui,
+                    Some(Icon::File),
+                    "Añadir lista M3U",
+                    Tone::Primary,
+                    Some(210.0),
+                    p,
+                )
+                .clicked()
+                {
                     self.form = Some(SourceForm::default());
                 }
-                if ui
-                    .add(theme::primary_button("＋  Cuenta Xtream", p))
-                    .clicked()
+                if widgets::button_sized(
+                    ui,
+                    Some(Icon::Key),
+                    "Añadir cuenta Xtream",
+                    Tone::Secondary,
+                    Some(210.0),
+                    p,
+                )
+                .clicked()
                 {
                     self.form = Some(SourceForm {
                         xtream: true,
@@ -1230,6 +1669,26 @@ impl IptvApp {
                     });
                 }
             });
+            ui.add_space(30.0);
+            if no_player {
+                ui.horizontal(|ui| {
+                    ui.add_space((ui.available_width() - 470.0).max(0.0) / 2.0);
+                    inline_icon(ui, Icon::Warning, 14.0, p.danger);
+                    ui.label(
+                        RichText::new(
+                            "No se ha encontrado mpv ni VLC. Instala uno de los dos para reproducir.",
+                        )
+                        .size(13.0)
+                        .color(p.danger),
+                    );
+                });
+            } else {
+                ui.label(
+                    RichText::new(format!("Los canales se abrirán en {}.", self.player_name()))
+                        .size(13.0)
+                        .color(p.text_weak),
+                );
+            }
         });
     }
 
@@ -1237,16 +1696,24 @@ impl IptvApp {
 
     fn details_panel(&mut self, ui: &mut egui::Ui, p: &Palette) {
         let Some(idx) = self.selected else {
-            centered(ui, |ui| {
-                ui.label(RichText::new("📺").size(40.0).color(p.text_weak));
-                ui.add_space(6.0);
-                ui.label(RichText::new("Selecciona un canal").color(p.text_weak));
-                ui.label(
-                    RichText::new("Doble clic o Enter para reproducir")
-                        .small()
-                        .color(p.text_weak),
-                );
-            });
+            let (icon, title, body) = match self.tab {
+                Kind::Live => (
+                    Icon::Tv,
+                    "Elige un canal",
+                    "Aquí verás su información y la guía. Doble clic o Intro para verlo.",
+                ),
+                Kind::Movie => (
+                    Icon::Film,
+                    "Elige una película",
+                    "Aquí verás su ficha. Doble clic o Intro para verla.",
+                ),
+                Kind::Series => (
+                    Icon::Series,
+                    "Elige una serie",
+                    "Aquí verás sus temporadas y episodios.",
+                ),
+            };
+            centered(ui, |ui| widgets::empty_state(ui, icon, title, body, p));
             return;
         };
         let Some(item) = self
@@ -1259,89 +1726,71 @@ impl IptvApp {
         };
         let fav = self.is_fav(&item.id);
         let mut actions = Vec::new();
-        let dark = self.s.dark;
         let show_logos = self.s.show_logos;
 
         egui::ScrollArea::vertical()
             .id_salt("details")
             .auto_shrink(false)
             .show(ui, |ui| {
-                // Imagen
+                // "Pantalla" con el logo o el póster.
                 let w = ui.available_width();
                 let h = if item.kind == Kind::Live {
-                    120.0
+                    (w * 9.0 / 16.0).round()
                 } else {
-                    260.0
+                    (w * 0.78).round()
                 };
-                let (rect, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
-                ui.painter()
-                    .rect_filled(rect, CornerRadius::same(12), p.surface);
-                let inner = rect.shrink(if item.kind == Kind::Live { 20.0 } else { 8.0 });
-                paint_artwork(ui, &mut self.logos, inner, &item, p, dark, show_logos);
+                let (screen, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+                paint_screen(ui, &mut self.logos, screen, &item, p, show_logos);
 
-                ui.add_space(12.0);
+                ui.add_space(16.0);
                 ui.label(
                     RichText::new(&item.name)
-                        .size(19.0)
-                        .family(theme::heading_family())
+                        .font(theme::display_font(23.0))
                         .color(p.text),
                 );
-                ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
-                    let (kind_fg, kind_bg) = match item.kind {
-                        Kind::Live => (p.live, p.live.gamma_multiply(0.18)),
-                        _ => (p.accent, p.accent.gamma_multiply(0.18)),
-                    };
-                    let kind_text = match item.kind {
-                        Kind::Live => "● EN DIRECTO".to_owned(),
-                        k => format!("{} {}", k.icon(), k.label()),
-                    };
-                    theme::chip(ui, &kind_text, kind_fg, kind_bg);
-                    theme::chip(ui, &item.group, p.text_weak, p.surface);
-                });
+                ui.add_space(2.0);
+                ui.label(RichText::new(&item.group).color(p.text_weak));
 
-                if let Some(info) = &item.info {
-                    ui.add_space(8.0);
-                    ui.label(RichText::new(info).color(p.text_weak));
-                }
-
-                ui.add_space(14.0);
+                ui.add_space(16.0);
                 ui.horizontal(|ui| {
+                    let tools = if item.url.is_some() { 2.0 } else { 1.0 };
+                    let play_w = ui.available_width() - tools * (CONTROL_H + 8.0);
                     if item.url.is_some()
-                        && ui
-                            .add(
-                                theme::primary_button("►  Reproducir", p)
-                                    .min_size(vec2(130.0, 34.0)),
-                            )
-                            .clicked()
+                        && widgets::button_sized(
+                            ui,
+                            Some(Icon::Play),
+                            "Reproducir",
+                            Tone::Primary,
+                            Some(play_w),
+                            p,
+                        )
+                        .clicked()
                     {
                         actions.push(Action::Play(idx));
                     }
-                    let star = if fav {
-                        RichText::new("★").color(p.star)
+                    let (icon, color, tip) = if fav {
+                        (Icon::StarFilled, Some(p.accent), "Quitar de favoritos")
                     } else {
-                        RichText::new("☆")
+                        (Icon::Star, None, "Añadir a favoritos")
                     };
-                    if ui
-                        .add(egui::Button::new(star.size(16.0)).min_size(vec2(36.0, 34.0)))
-                        .on_hover_text(if fav {
-                            "Quitar de favoritos"
-                        } else {
-                            "Añadir a favoritos"
-                        })
-                        .clicked()
-                    {
+                    if widgets::tool_button(ui, icon, tip, color, p).clicked() {
                         actions.push(Action::ToggleFav(item.id.clone()));
                     }
                     if item.url.is_some()
-                        && ui
-                            .add(egui::Button::new("📋").min_size(vec2(36.0, 34.0)))
-                            .on_hover_text("Copiar URL del stream")
+                        && widgets::tool_button(ui, Icon::Copy, "Copiar la URL del stream", None, p)
                             .clicked()
                     {
                         actions.push(Action::CopyUrl(idx));
                     }
+                    if item.url.is_none() {
+                        ui.label(RichText::new("Elige un episodio para verlo.").color(p.text_weak));
+                    }
                 });
+
+                if let Some(info) = &item.info {
+                    ui.add_space(14.0);
+                    ui.label(RichText::new(info).color(p.text_weak));
+                }
 
                 if item.kind == Kind::Live {
                     self.epg_section(ui, p);
@@ -1356,65 +1805,107 @@ impl IptvApp {
     }
 
     fn epg_section(&self, ui: &mut egui::Ui, p: &Palette) {
-        let Some(epg) = &self.epg else { return };
-        ui.add_space(18.0);
-        section_title(ui, "GUÍA DE PROGRAMACIÓN", p);
+        ui.add_space(24.0);
+        widgets::section_label(ui, "Guía de programación", p);
+        let Some(epg) = &self.epg else {
+            widgets::help_text(
+                ui,
+                "La guía solo está disponible en las cuentas Xtream Codes por ahora.",
+                p,
+            );
+            return;
+        };
         match &epg.data {
             None => {
                 ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(RichText::new("Cargando guía…").color(p.text_weak));
+                    ui.add(egui::Spinner::new().color(p.text_weak));
+                    ui.label(RichText::new("Cargando la guía…").color(p.text_weak));
                 });
             }
-            Some(Err(e)) => {
-                ui.label(RichText::new(e).small().color(p.text_weak));
-            }
+            Some(Err(e)) => widgets::help_text(ui, e, p),
             Some(Ok(entries)) if entries.is_empty() => {
-                ui.label(
-                    RichText::new("Sin información de guía para este canal.").color(p.text_weak),
-                );
+                widgets::help_text(ui, "Este canal no tiene guía de programación.", p);
             }
             Some(Ok(entries)) => {
                 let now = now_unix();
                 for e in entries {
-                    let progress = e.progress(now);
-                    let frame = egui::Frame::new()
-                        .fill(if progress.is_some() {
-                            p.surface
-                        } else {
-                            Color32::TRANSPARENT
-                        })
-                        .corner_radius(CornerRadius::same(10))
-                        .inner_margin(Margin::symmetric(10, 8));
-                    frame.show(ui, |ui| {
-                        ui.set_width(ui.available_width());
+                    let time = format!("{} – {}", e.start, e.end);
+                    if let Some(progress) = e.progress(now) {
+                        egui::Frame::new()
+                            .fill(p.surface)
+                            .stroke(Stroke::new(1.0, p.stroke))
+                            .corner_radius(10)
+                            .inner_margin(Margin::same(12))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal(|ui| {
+                                    let (r, _) =
+                                        ui.allocate_exact_size(vec2(0.0, 22.0), Sense::hover());
+                                    let tag = widgets::paint_tag(
+                                        ui,
+                                        ui.painter(),
+                                        r.left_top(),
+                                        "Ahora",
+                                        None,
+                                        p.on_live,
+                                        p.live,
+                                    );
+                                    ui.add_space(tag.width());
+                                    ui.label(
+                                        RichText::new(&time)
+                                            .font(theme::display_font(14.0))
+                                            .color(p.text_weak),
+                                    );
+                                });
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new(&e.title)
+                                        .font(theme::semibold_font(15.0))
+                                        .color(p.text),
+                                );
+                                ui.add_space(8.0);
+                                progress_bar(ui, progress, p);
+                                if let Some(end) = e.end_ts {
+                                    let mins = ((end - now).max(0) + 59) / 60;
+                                    ui.add_space(4.0);
+                                    widgets::help_text(ui, &format!("Quedan {mins} min"), p);
+                                }
+                                if !e.description.is_empty() {
+                                    ui.add_space(6.0);
+                                    ui.label(
+                                        RichText::new(&e.description).size(13.0).color(p.text_weak),
+                                    );
+                                }
+                            });
+                        ui.add_space(6.0);
+                    } else {
                         ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(format!("{}–{}", e.start, e.end))
-                                    .small()
-                                    .color(if progress.is_some() {
-                                        p.accent
-                                    } else {
-                                        p.text_weak
-                                    }),
+                            ui.add_space(12.0);
+                            let (r, _) = ui.allocate_exact_size(vec2(104.0, 26.0), Sense::hover());
+                            ui.painter().text(
+                                r.left_center(),
+                                Align2::LEFT_CENTER,
+                                &time,
+                                theme::display_font(14.0),
+                                p.text_weak,
                             );
-                            if progress.is_some() {
-                                theme::chip(ui, "AHORA", p.on_accent, p.live);
-                            }
+                            let g = widgets::truncated(
+                                ui,
+                                &e.title,
+                                FontId::proportional(14.0),
+                                ui.available_width(),
+                            );
+                            let (r, _) = ui.allocate_exact_size(
+                                vec2(ui.available_width(), 26.0),
+                                Sense::hover(),
+                            );
+                            ui.painter().galley(
+                                pos2(r.left(), r.center().y - g.size().y / 2.0),
+                                g,
+                                p.text,
+                            );
                         });
-                        ui.label(RichText::new(&e.title).strong());
-                        if let Some(prog) = progress {
-                            ui.add(
-                                egui::ProgressBar::new(prog)
-                                    .desired_height(4.0)
-                                    .fill(p.accent)
-                                    .corner_radius(CornerRadius::same(2)),
-                            );
-                            if !e.description.is_empty() {
-                                ui.label(RichText::new(&e.description).small().color(p.text_weak));
-                            }
-                        }
-                    });
+                    }
                 }
             }
         }
@@ -1422,38 +1913,36 @@ impl IptvApp {
 
     fn series_section(&self, ui: &mut egui::Ui, p: &Palette, actions: &mut Vec<Action>) {
         let Some(series) = &self.series else { return };
-        ui.add_space(18.0);
-        section_title(ui, "EPISODIOS", p);
+        ui.add_space(24.0);
+        widgets::section_label(ui, "Episodios", p);
         match &series.data {
             None => {
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    ui.add(egui::Spinner::new().color(p.text_weak));
                     ui.label(RichText::new("Cargando episodios…").color(p.text_weak));
                 });
             }
-            Some(Err(e)) => {
-                ui.label(RichText::new(e).color(p.text_weak));
+            Some(Err(e)) => widgets::help_text(ui, e, p),
+            Some(Ok(seasons)) if seasons.is_empty() => {
+                widgets::help_text(ui, "Esta serie todavía no tiene episodios.", p);
             }
             Some(Ok(seasons)) => {
                 for (i, season) in seasons.iter().enumerate() {
+                    let n = season.episodes.len();
+                    let header = format!(
+                        "{}   ({} {})",
+                        season.name,
+                        n,
+                        if n == 1 { "episodio" } else { "episodios" }
+                    );
                     egui::CollapsingHeader::new(
-                        RichText::new(format!(
-                            "{}  ·  {} episodios",
-                            season.name,
-                            season.episodes.len()
-                        ))
-                        .strong(),
+                        RichText::new(header).font(theme::semibold_font(14.0)),
                     )
                     .id_salt(("season", &series.item_id, i))
                     .default_open(i == 0)
                     .show(ui, |ui| {
                         for ep in &season.episodes {
-                            let resp = ui.add(
-                                egui::Button::new(RichText::new(format!("►   {}", ep.title)))
-                                    .frame(false)
-                                    .min_size(vec2(ui.available_width(), 28.0)),
-                            );
-                            if resp.clicked() {
+                            if episode_row(ui, &ep.title, p).clicked() {
                                 actions.push(Action::PlayUrl {
                                     title: ep.title.clone(),
                                     url: ep.url.clone(),
@@ -1476,101 +1965,128 @@ impl IptvApp {
         let resp = egui::Modal::new(egui::Id::unique("source_form"))
             .frame(dialog_frame(p))
             .show(ctx, |ui| {
-                ui.set_width(460.0);
-                ui.heading(if form.editing.is_some() { "Editar fuente" } else { "Añadir fuente" });
-                ui.add_space(10.0);
+                ui.set_width(480.0);
+                dialog_title(
+                    ui,
+                    if form.editing.is_some() {
+                        "Editar fuente"
+                    } else {
+                        "Añadir fuente"
+                    },
+                    p,
+                );
+                ui.add_space(16.0);
 
-                ui.horizontal(|ui| {
-                    if pill(ui, !form.xtream, "📄  Lista M3U", p).clicked() {
-                        form.xtream = false;
-                    }
-                    if pill(ui, form.xtream, "🔑  Xtream Codes", p).clicked() {
-                        form.xtream = true;
-                    }
-                });
-                ui.add_space(12.0);
+                if let Some(i) = widgets::segmented(
+                    ui,
+                    "source_kind",
+                    &[
+                        (Some(Icon::File), "Lista M3U"),
+                        (Some(Icon::Key), "Cuenta Xtream Codes"),
+                    ],
+                    usize::from(form.xtream),
+                    p,
+                ) {
+                    form.xtream = i == 1;
+                    form.error = None;
+                }
+                ui.add_space(18.0);
 
-                egui::Grid::new("form_grid")
-                    .num_columns(2)
-                    .spacing([14.0, 10.0])
-                    .show(ui, |ui| {
-                        ui.label("Nombre");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut form.name)
-                                .hint_text("Opcional")
-                                .desired_width(f32::INFINITY),
-                        );
-                        ui.end_row();
-
-                        if form.xtream {
-                            ui.label("Servidor");
-                            let r = ui.add(
-                                egui::TextEdit::singleline(&mut form.server)
-                                    .hint_text("http://servidor:puerto")
-                                    .desired_width(f32::INFINITY),
-                            );
-                            if r.changed() && form.server.contains("username=")
-                                && let Some((s, u, pw)) = xtream::parse_get_php_link(&form.server) {
-                                    form.server = s;
-                                    form.username = u;
-                                    form.password = pw;
-                                }
-                            ui.end_row();
-                            ui.label("Usuario");
-                            ui.add(egui::TextEdit::singleline(&mut form.username).desired_width(f32::INFINITY));
-                            ui.end_row();
-                            ui.label("Contraseña");
-                            ui.add(
-                                egui::TextEdit::singleline(&mut form.password)
-                                    .password(true)
-                                    .desired_width(f32::INFINITY),
-                            );
-                            ui.end_row();
-                            ui.label("Formato directo");
-                            ui.horizontal(|ui| {
-                                ui.radio_value(&mut form.m3u8, false, "MPEG-TS (.ts)");
-                                ui.radio_value(&mut form.m3u8, true, "HLS (.m3u8)");
-                            });
-                            ui.end_row();
-                        } else {
-                            ui.label("URL o archivo");
-                            ui.horizontal(|ui| {
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut form.location)
-                                        .hint_text("https://…/lista.m3u")
-                                        .desired_width(ui.available_width() - 100.0),
-                                );
-                                if ui.button("📂 Examinar").clicked()
-                                    && let Some(path) = rfd::FileDialog::new()
-                                        .add_filter("Listas M3U", &["m3u", "m3u8"])
-                                        .pick_file()
-                                    {
-                                        form.location = path.display().to_string();
-                                    }
-                            });
-                            ui.end_row();
-                        }
-                    });
+                widgets::field_label(ui, "Nombre", p);
+                ui.add(widgets::text_field(
+                    &mut form.name,
+                    "Opcional, por ejemplo «Casa»",
+                    p,
+                ));
+                ui.add_space(14.0);
 
                 if form.xtream {
-                    ui.add_space(6.0);
-                    ui.label(
-                        RichText::new("Consejo: pega en «Servidor» el enlace get.php completo y se rellenan usuario y contraseña.")
-                            .small()
-                            .color(p.text_weak),
+                    widgets::field_label(ui, "Servidor", p);
+                    let r = ui.add(widgets::text_field(
+                        &mut form.server,
+                        "http://servidor:puerto",
+                        p,
+                    ));
+                    if r.changed()
+                        && form.server.contains("username=")
+                        && let Some((s, u, pw)) = xtream::parse_get_php_link(&form.server)
+                    {
+                        form.server = s;
+                        form.username = u;
+                        form.password = pw;
+                    }
+                    ui.add_space(2.0);
+                    widgets::help_text(
+                        ui,
+                        "Si pegas el enlace get.php completo, se rellenan el usuario y la contraseña.",
+                        p,
+                    );
+                    ui.add_space(14.0);
+                    ui.columns(2, |cols| {
+                        widgets::field_label(&mut cols[0], "Usuario", p);
+                        cols[0].add(widgets::text_field(&mut form.username, "", p));
+                        widgets::field_label(&mut cols[1], "Contraseña", p);
+                        cols[1].add(widgets::text_field(&mut form.password, "", p).password(true));
+                    });
+                    ui.add_space(14.0);
+                    widgets::field_label(ui, "Formato de los canales en directo", p);
+                    if let Some(i) = widgets::segmented(
+                        ui,
+                        "stream_format",
+                        &[(None, "MPEG-TS (.ts)"), (None, "HLS (.m3u8)")],
+                        usize::from(form.m3u8),
+                        p,
+                    ) {
+                        form.m3u8 = i == 1;
+                    }
+                    ui.add_space(4.0);
+                    widgets::help_text(ui, "Si los canales no se abren, prueba con el otro formato.", p);
+                } else {
+                    widgets::field_label(ui, "Enlace o archivo", p);
+                    ui.horizontal(|ui| {
+                        let w = ui.available_width() - 130.0;
+                        ui.add(
+                            widgets::text_field(&mut form.location, "https://…/lista.m3u", p)
+                                .desired_width(w),
+                        );
+                        if widgets::button_sized(
+                            ui,
+                            Some(Icon::Folder),
+                            "Examinar",
+                            Tone::Secondary,
+                            Some(ui.available_width()),
+                            p,
+                        )
+                        .clicked()
+                            && let Some(path) = rfd::FileDialog::new()
+                                .add_filter("Listas M3U", &["m3u", "m3u8"])
+                                .pick_file()
+                        {
+                            form.location = path.display().to_string();
+                        }
+                    });
+                    ui.add_space(2.0);
+                    widgets::help_text(
+                        ui,
+                        "Pega el enlace de tu proveedor o elige un archivo .m3u de tu equipo.",
+                        p,
                     );
                 }
+
                 if let Some(err) = &form.error {
-                    ui.add_space(8.0);
-                    ui.label(RichText::new(format!("⚠  {err}")).color(p.danger));
+                    ui.add_space(14.0);
+                    ui.horizontal(|ui| {
+                        inline_icon(ui, Icon::Warning, 15.0, p.danger);
+                        ui.label(RichText::new(err).color(p.danger));
+                    });
                 }
 
-                ui.add_space(16.0);
+                ui.add_space(22.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(theme::primary_button("Guardar y cargar", p)).clicked() {
+                    if widgets::button(ui, None, "Guardar y cargar", Tone::Primary, p).clicked() {
                         save = true;
                     }
-                    if ui.button("Cancelar").clicked() {
+                    if widgets::button(ui, None, "Cancelar", Tone::Secondary, p).clicked() {
                         cancel = true;
                     }
                 });
@@ -1598,7 +2114,7 @@ impl IptvApp {
                 || f.username.trim().is_empty()
                 || f.password.trim().is_empty()
             {
-                return Err("Rellena servidor, usuario y contraseña.".into());
+                return Err("Rellena el servidor, el usuario y la contraseña.".into());
             }
             SourceKind::Xtream {
                 server: xtream::normalize_server(&f.server),
@@ -1608,7 +2124,7 @@ impl IptvApp {
             }
         } else {
             if f.location.trim().is_empty() {
-                return Err("Indica la URL o el archivo de la lista.".into());
+                return Err("Indica el enlace o el archivo de la lista.".into());
             }
             SourceKind::M3u {
                 location: f.location.trim().to_owned(),
@@ -1653,77 +2169,91 @@ impl IptvApp {
         let resp = egui::Modal::new(egui::Id::unique("settings"))
             .frame(dialog_frame(p))
             .show(ctx, |ui| {
-                ui.set_width(480.0);
-                ui.heading("Ajustes");
-                ui.add_space(12.0);
+                ui.set_width(500.0);
+                dialog_title(ui, "Ajustes", p);
+                ui.add_space(18.0);
 
-                section_title(ui, "REPRODUCTOR", p);
+                widgets::section_label(ui, "Reproductor", p);
                 let found = |path: &Option<std::path::PathBuf>| match path {
                     Some(p) => p.display().to_string(),
                     None => "no encontrado".to_owned(),
                 };
-                ui.radio_value(&mut self.s.player, PlayerChoice::Auto, "Automático (mpv y, si no, VLC)");
-                ui.radio_value(
-                    &mut self.s.player,
-                    PlayerChoice::Mpv,
-                    format!("mpv  —  {}", found(&self.detected.mpv)),
-                );
-                ui.radio_value(
-                    &mut self.s.player,
-                    PlayerChoice::Vlc,
-                    format!("VLC  —  {}", found(&self.detected.vlc)),
-                );
-                ui.radio_value(&mut self.s.player, PlayerChoice::Custom, "Otro programa");
+                ui.spacing_mut().item_spacing.y = 2.0;
+                for (choice, name, detail) in [
+                    (PlayerChoice::Auto, "Automático", "mpv si está instalado y, si no, VLC".to_owned()),
+                    (PlayerChoice::Mpv, "mpv", found(&self.detected.mpv)),
+                    (PlayerChoice::Vlc, "VLC", found(&self.detected.vlc)),
+                    (PlayerChoice::Custom, "Otro programa", String::new()),
+                ] {
+                    if widgets::radio_row(ui, self.s.player == choice, name, &detail, p).clicked() {
+                        self.s.player = choice;
+                    }
+                }
+                ui.spacing_mut().item_spacing.y = 6.0;
                 if self.s.player == PlayerChoice::Custom {
+                    ui.add_space(4.0);
                     ui.horizontal(|ui| {
+                        let w = ui.available_width() - 130.0;
                         ui.add(
-                            egui::TextEdit::singleline(&mut self.s.player_path)
-                                .hint_text("Ruta al ejecutable")
-                                .desired_width(ui.available_width() - 100.0),
+                            widgets::text_field(&mut self.s.player_path, "Ruta al ejecutable", p)
+                                .desired_width(w),
                         );
-                        if ui.button("📂 Examinar").clicked()
-                            && let Some(path) = rfd::FileDialog::new().pick_file() {
-                                self.s.player_path = path.display().to_string();
-                            }
+                        if widgets::button_sized(
+                            ui,
+                            Some(Icon::Folder),
+                            "Examinar",
+                            Tone::Secondary,
+                            Some(ui.available_width()),
+                            p,
+                        )
+                        .clicked()
+                            && let Some(path) = rfd::FileDialog::new().pick_file()
+                        {
+                            self.s.player_path = path.display().to_string();
+                        }
                     });
                 }
                 if self.detected.mpv.is_none() && self.detected.vlc.is_none() {
-                    ui.label(
-                        RichText::new("No se ha encontrado mpv ni VLC. Instala uno de ellos para reproducir.")
-                            .small()
-                            .color(p.danger),
-                    );
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        inline_icon(ui, Icon::Warning, 14.0, p.danger);
+                        ui.label(
+                            RichText::new("No se ha encontrado mpv ni VLC. Instala uno para reproducir.")
+                                .size(13.0)
+                                .color(p.danger),
+                        );
+                    });
                 }
 
-                ui.add_space(14.0);
-                section_title(ui, "APARIENCIA", p);
-                ui.horizontal(|ui| {
-                    if pill(ui, self.s.dark, "🌙  Oscuro", p).clicked() && !self.s.dark {
-                        self.s.dark = true;
-                        theme_changed = true;
-                    }
-                    if pill(ui, !self.s.dark, "☀  Claro", p).clicked() && self.s.dark {
-                        self.s.dark = false;
-                        theme_changed = true;
-                    }
-                });
-                ui.checkbox(&mut self.s.show_logos, "Mostrar logos de los canales");
+                ui.add_space(20.0);
+                widgets::section_label(ui, "Apariencia", p);
+                if let Some(i) = widgets::segmented(
+                    ui,
+                    "theme",
+                    &[(Some(Icon::Moon), "Oscuro"), (Some(Icon::Sun), "Claro")],
+                    usize::from(!self.s.dark),
+                    p,
+                ) {
+                    self.s.dark = i == 0;
+                    theme_changed = true;
+                }
+                ui.add_space(8.0);
+                widgets::checkbox(ui, &mut self.s.show_logos, "Mostrar los logos y pósters", p);
 
-                ui.add_space(14.0);
-                section_title(ui, "RED", p);
-                ui.horizontal(|ui| {
-                    ui.label("User-Agent");
-                    ui.add(egui::TextEdit::singleline(&mut self.s.user_agent).desired_width(f32::INFINITY));
-                });
-                ui.label(
-                    RichText::new("Algunos proveedores solo aceptan ciertos User-Agent. Se aplica al recargar.")
-                        .small()
-                        .color(p.text_weak),
+                ui.add_space(20.0);
+                widgets::section_label(ui, "Red", p);
+                widgets::field_label(ui, "User-Agent", p);
+                ui.add(widgets::text_field(&mut self.s.user_agent, "", p));
+                ui.add_space(2.0);
+                widgets::help_text(
+                    ui,
+                    "Algunos proveedores solo aceptan ciertos User-Agent. Se aplica al recargar la fuente.",
+                    p,
                 );
 
-                ui.add_space(16.0);
+                ui.add_space(22.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(theme::primary_button("Cerrar", p)).clicked() {
+                    if widgets::button(ui, None, "Cerrar", Tone::Secondary, p).clicked() {
                         close = true;
                     }
                 });
@@ -1753,24 +2283,20 @@ impl IptvApp {
         let resp = egui::Modal::new(egui::Id::unique("delete"))
             .frame(dialog_frame(p))
             .show(ctx, |ui| {
-                ui.set_width(380.0);
-                ui.heading("¿Eliminar fuente?");
+                ui.set_width(400.0);
+                dialog_title(ui, &format!("¿Eliminar «{name}»?"), p);
                 ui.add_space(8.0);
-                ui.label(format!("Se eliminará «{name}» y sus favoritos."));
-                ui.add_space(16.0);
+                ui.label(
+                    RichText::new("También se borrarán sus favoritos. No se puede deshacer.")
+                        .color(p.text_weak),
+                );
+                ui.add_space(22.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                RichText::new("Eliminar").color(Color32::WHITE).strong(),
-                            )
-                            .fill(p.danger),
-                        )
-                        .clicked()
+                    if widgets::button(ui, Some(Icon::Trash), "Eliminar", Tone::Danger, p).clicked()
                     {
                         decision = Some(true);
                     }
-                    if ui.button("Cancelar").clicked() {
+                    if widgets::button(ui, None, "Cancelar", Tone::Secondary, p).clicked() {
                         decision = Some(false);
                     }
                 });
@@ -1858,162 +2384,177 @@ fn new_id() -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Componentes visuales
+// Componentes de esta pantalla
 // ---------------------------------------------------------------------------
 
-fn brand(ui: &mut egui::Ui, p: &Palette) {
-    let (rect, _) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::hover());
+fn kind_icon(kind: Kind) -> Icon {
+    match kind {
+        Kind::Live => Icon::Tv,
+        Kind::Movie => Icon::Film,
+        Kind::Series => Icon::Series,
+    }
+}
+
+/// "007", como en el indicador de canal de un televisor.
+fn channel_number(n: u32) -> String {
+    format!("{n:03}")
+}
+
+/// "20 canales, 2 películas y 2 series".
+fn summary(counts: [usize; 3]) -> String {
+    let parts: Vec<String> = Kind::ALL
+        .into_iter()
+        .filter(|k| counts[k.idx()] > 0)
+        .map(|k| k.count(counts[k.idx()]))
+        .collect();
+    match parts.split_last() {
+        None => "la lista está vacía".to_owned(),
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} y {last}", rest.join(", ")),
+    }
+}
+
+/// Menú contextual común a filas y tarjetas.
+fn item_menu(resp: &egui::Response, item: &Item, idx: usize, fav: bool, actions: &mut Vec<Action>) {
+    resp.context_menu(|ui| {
+        if item.url.is_some() && ui.button("Reproducir").clicked() {
+            actions.push(Action::Play(idx));
+            ui.close();
+        }
+        let fav_text = if fav {
+            "Quitar de favoritos"
+        } else {
+            "Añadir a favoritos"
+        };
+        if ui.button(fav_text).clicked() {
+            actions.push(Action::ToggleFav(item.id.clone()));
+            ui.close();
+        }
+        if item.url.is_some() && ui.button("Copiar la URL del stream").clicked() {
+            actions.push(Action::CopyUrl(idx));
+            ui.close();
+        }
+    });
+}
+
+/// Fila del menú de fuentes.
+fn menu_row(
+    ui: &mut egui::Ui,
+    name: &str,
+    badge: &str,
+    selected: bool,
+    p: &Palette,
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
+    let hot = resp.hovered() || resp.has_focus();
+    if selected {
+        ui.painter().rect_filled(rect, 6, p.selected);
+    } else if hot {
+        ui.painter().rect_filled(rect, 6, p.surface_hover);
+    }
+    let badge_g = widgets::layout(ui, badge, FontId::proportional(12.0));
+    let badge_x = rect.right() - 10.0 - badge_g.size().x;
+    let font = if selected {
+        theme::semibold_font(14.0)
+    } else {
+        FontId::proportional(14.0)
+    };
+    let name_g = widgets::truncated(
+        ui,
+        name,
+        font,
+        (badge_x - 10.0 - rect.left() - 10.0).max(20.0),
+    );
+    let cy = rect.center().y;
+    ui.painter().galley(
+        pos2(rect.left() + 10.0, cy - name_g.size().y / 2.0),
+        name_g,
+        p.text,
+    );
+    ui.painter().galley(
+        pos2(badge_x, cy - badge_g.size().y / 2.0),
+        badge_g,
+        p.text_weak,
+    );
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::MenuItem, true, selected, name));
+    resp
+}
+
+/// Fila de episodio: icono de reproducir y título.
+fn episode_row(ui: &mut egui::Ui, title: &str, p: &Palette) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
+    let hot = resp.hovered() || resp.has_focus();
+    if hot {
+        ui.painter().rect_filled(rect, 8, p.surface_hover);
+    }
+    let cy = rect.center().y;
+    icons::paint(
+        ui.painter(),
+        Rect::from_center_size(pos2(rect.left() + 16.0, cy), vec2(14.0, 14.0)),
+        Icon::Play,
+        if hot { p.accent_text } else { p.text_weak },
+    );
+    let g = widgets::truncated(ui, title, FontId::proportional(14.0), rect.width() - 44.0);
     ui.painter()
-        .rect_filled(rect, CornerRadius::same(8), p.accent);
-    let c = rect.center();
-    ui.painter().add(egui::Shape::convex_polygon(
-        vec![
-            c + vec2(-4.0, -7.0),
-            c + vec2(-4.0, 7.0),
-            c + vec2(7.0, 0.0),
-        ],
-        p.on_accent,
-        Stroke::NONE,
-    ));
+        .galley(pos2(rect.left() + 34.0, cy - g.size().y / 2.0), g, p.text);
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Reproducir {title}"))
+    });
+    resp
+}
+
+fn progress_bar(ui: &mut egui::Ui, progress: f32, p: &Palette) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 4.0), Sense::hover());
+    ui.painter().rect_filled(rect, 2, p.stroke);
+    let mut fill = rect;
+    fill.set_width(rect.width() * progress.clamp(0.0, 1.0));
+    ui.painter().rect_filled(fill, 2, p.accent);
+}
+
+fn inline_icon(ui: &mut egui::Ui, icon: Icon, size: f32, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
+    icons::paint(ui.painter(), rect, icon, color);
+}
+
+fn dialog_title(ui: &mut egui::Ui, text: &str, p: &Palette) {
     ui.label(
-        RichText::new("IPTV")
-            .size(19.0)
-            .family(theme::heading_family())
+        RichText::new(text)
+            .font(theme::display_font(23.0))
             .color(p.text),
     );
 }
 
-/// Botón tipo píldora (pestañas y controles segmentados).
-fn pill(ui: &mut egui::Ui, selected: bool, text: &str, p: &Palette) -> egui::Response {
-    let (fg, bg) = if selected {
-        (p.on_accent, p.accent)
-    } else {
-        (p.text, p.surface)
-    };
-    ui.add(
-        egui::Button::new(RichText::new(text).color(fg))
-            .fill(bg)
-            .corner_radius(CornerRadius::same(255))
-            .min_size(vec2(0.0, 32.0)),
-    )
-}
-
-fn section_title(ui: &mut egui::Ui, text: &str, p: &Palette) {
-    ui.label(RichText::new(text).size(11.5).strong().color(p.text_weak));
-    ui.add_space(2.0);
-}
-
-fn group_row(
-    ui: &mut egui::Ui,
-    icon: &str,
-    name: &str,
-    count: usize,
-    selected: bool,
-    icon_color: Option<Color32>,
-    p: &Palette,
-) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
-    let painter = ui.painter();
-    if selected {
-        painter.rect_filled(rect, CornerRadius::same(8), p.selected);
-    } else if resp.hovered() {
-        painter.rect_filled(rect, CornerRadius::same(8), p.surface_hover);
-    }
-
-    let mut x = rect.left() + 10.0;
-    if !icon.is_empty() {
-        painter.text(
-            pos2(x + 8.0, rect.center().y),
-            Align2::CENTER_CENTER,
-            icon,
-            FontId::proportional(14.0),
-            icon_color.unwrap_or(p.text_weak),
-        );
-        x += 24.0;
-    }
-
-    // Contador a la derecha, en una "badge"
-    let count_text = thousands(count);
-    let badge = painter.layout_no_wrap(count_text, FontId::proportional(11.5), p.text_weak);
-    let badge_rect = Rect::from_center_size(
-        pos2(
-            rect.right() - 10.0 - badge.size().x / 2.0 - 6.0,
-            rect.center().y,
-        ),
-        badge.size() + vec2(12.0, 4.0),
-    );
-    painter.rect_filled(
-        badge_rect,
-        CornerRadius::same(255),
-        if selected {
-            p.bg.gamma_multiply(0.6)
-        } else {
-            p.surface
-        },
-    );
-    painter.galley(badge_rect.center() - badge.size() / 2.0, badge, p.text_weak);
-
-    let max_w = (badge_rect.left() - 8.0 - x).max(10.0);
-    let color = if selected {
-        p.text
-    } else {
-        p.text.gamma_multiply(0.9)
-    };
-    let galley = truncated(ui, name, FontId::proportional(14.0), color, max_w);
-    let y = rect.center().y - galley.size().y / 2.0;
-    ui.painter().galley(pos2(x, y), galley, color);
-
-    resp.on_hover_text_at_pointer(name)
-}
-
-/// Texto en una línea, cortado con "…" si no cabe.
-fn truncated(
-    ui: &egui::Ui,
-    text: &str,
-    font: FontId,
-    color: Color32,
-    max_width: f32,
-) -> std::sync::Arc<egui::Galley> {
-    let mut job = LayoutJob::simple_singleline(text.to_owned(), font, color);
-    job.wrap = TextWrapping::truncate_at_width(max_width);
-    ui.painter().layout_job(job)
-}
-
 /// Fila horizontal de ancho fijo, centrada dentro de un layout vertical centrado.
 fn centered_row(ui: &mut egui::Ui, width: f32, add: impl FnOnce(&mut egui::Ui)) {
-    ui.allocate_ui_with_layout(vec2(width, 36.0), Layout::left_to_right(Align::Center), add);
+    ui.allocate_ui_with_layout(
+        vec2(width, CONTROL_H),
+        Layout::left_to_right(Align::Center),
+        add,
+    );
 }
 
 fn centered(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     ui.with_layout(Layout::top_down(Align::Center), |ui| {
-        ui.add_space((ui.available_height() / 2.0 - 110.0).max(20.0));
+        ui.add_space((ui.available_height() / 2.0 - 140.0).max(20.0));
         add(ui);
     });
 }
 
 fn dialog_frame(p: &Palette) -> egui::Frame {
-    // Fondo `panel` (no `surface`) para que radios y casillas contrasten.
     egui::Frame::new()
         .fill(p.panel)
         .stroke(Stroke::new(1.0, p.stroke))
-        .corner_radius(CornerRadius::same(14))
-        .inner_margin(Margin::same(22))
+        .corner_radius(14)
+        .inner_margin(Margin::same(26))
         .shadow(egui::Shadow {
-            offset: [0, 12],
-            blur: 32,
+            offset: [0, 16],
+            blur: 40,
             spread: 0,
-            color: Color32::from_black_alpha(110),
+            color: Color32::from_black_alpha(if p.dark { 130 } else { 50 }),
         })
 }
 
-/// Escala `size` para que quepa en `into` sin deformar.
-fn fit(size: Vec2, into: Rect) -> Rect {
-    if size.x <= 0.0 || size.y <= 0.0 {
-        return into;
-    }
-    let s = (into.width() / size.x).min(into.height() / size.y);
-    Rect::from_center_size(into.center(), size * s)
-}
+const FULL_UV: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
 
 /// Devuelve la textura del logo si ya está descargada.
 fn logo_texture(
@@ -2034,8 +2575,6 @@ fn logo_texture(
     }
 }
 
-const FULL_UV: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-
 /// Miniatura de la lista: logo si está disponible; si no, iniciales sobre un color.
 fn paint_thumb(
     ui: &egui::Ui,
@@ -2046,67 +2585,172 @@ fn paint_thumb(
     dark: bool,
     show_logos: bool,
 ) {
-    let radius = CornerRadius::same(8);
+    let painter = ui.painter();
     if let Some((tex, size)) = logo_texture(ui, logos, item, rect.size() * 2.0, show_logos) {
-        ui.painter().rect_filled(rect, radius, p.surface);
-        ui.painter()
-            .image(tex, fit(size, rect.shrink(3.0)), FULL_UV, Color32::WHITE);
+        painter.rect_filled(rect, 8, if dark { p.surface } else { p.bg });
+        painter.image(
+            tex,
+            widgets::fit(size, rect.shrink(4.0)),
+            FULL_UV,
+            Color32::WHITE,
+        );
         return;
     }
-    placeholder(ui, rect, radius, &item.name, 13.0, dark, p);
+    painter.rect_filled(rect, 8, theme::color_from_text(&item.name, dark));
+    painter.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        theme::initials(&item.name),
+        theme::semibold_font(13.0),
+        if dark { Color32::WHITE } else { p.text },
+    );
 }
 
-/// Imagen grande del panel de detalles.
-fn paint_artwork(
+/// Póster de la cuadrícula: la imagen recortada o, si no hay, el título.
+fn paint_poster(
     ui: &egui::Ui,
     logos: &mut LogoCache,
     rect: Rect,
     item: &Item,
     p: &Palette,
-    dark: bool,
     show_logos: bool,
 ) {
     if let Some((tex, size)) = logo_texture(ui, logos, item, rect.size(), show_logos) {
-        ui.painter()
-            .image(tex, fit(size, rect), FULL_UV, Color32::WHITE);
+        widgets::rounded_image(
+            ui.painter(),
+            rect,
+            10,
+            tex,
+            widgets::cover_uv(size, rect.size()),
+        );
         return;
     }
-    let side = rect.height().min(rect.width()).min(96.0);
-    let square = Rect::from_center_size(rect.center(), vec2(side, side));
-    placeholder(
+    let painter = ui.painter();
+    painter.rect(
+        rect,
+        10,
+        p.screen,
+        Stroke::new(1.0, Color32::from_white_alpha(14)),
+        StrokeKind::Inside,
+    );
+    widgets::glow(
+        painter,
+        rect.shrink(4.0),
+        theme::glow_color(&item.name),
+        110,
+    );
+    let g = widgets::wrapped(
         ui,
-        square,
-        CornerRadius::same(16),
         &item.name,
-        32.0,
-        dark,
-        p,
+        theme::display_font(18.0),
+        rect.width() - 28.0,
+        4,
+    );
+    ui.painter().galley(
+        pos2(rect.left() + 14.0, rect.bottom() - 16.0 - g.size().y),
+        g,
+        Color32::from_white_alpha(235),
+    );
+    icons::paint(
+        ui.painter(),
+        Rect::from_min_size(rect.left_top() + vec2(14.0, 14.0), vec2(18.0, 18.0)),
+        kind_icon(item.kind),
+        Color32::from_white_alpha(150),
     );
 }
 
-fn placeholder(
+/// La "pantalla" del panel de detalles: resplandor del canal, logo o póster,
+/// y el número de canal en ámbar como en un televisor.
+fn paint_screen(
     ui: &egui::Ui,
+    logos: &mut LogoCache,
     rect: Rect,
-    radius: CornerRadius,
-    name: &str,
-    font_size: f32,
-    dark: bool,
+    item: &Item,
     p: &Palette,
+    show_logos: bool,
 ) {
-    ui.painter()
-        .rect_filled(rect, radius, theme::color_from_text(name, dark));
-    ui.painter().rect_stroke(
-        rect,
-        radius,
-        Stroke::new(1.0, Color32::from_white_alpha(10)),
-        StrokeKind::Inside,
+    let painter = ui.painter();
+    painter.rect_filled(rect, 12, p.screen);
+    if item.kind == Kind::Live {
+        widgets::glow(painter, rect.shrink(2.0), theme::glow_color(&item.name), 95);
+    } else {
+        let h = rect.height() - 36.0;
+        let poster = Rect::from_center_size(rect.center(), vec2((h / 1.5).round(), h));
+        // Sombra difusa bajo el póster.
+        painter.add(
+            egui::epaint::RectShape::filled(
+                poster.translate(vec2(0.0, 8.0)),
+                12,
+                Color32::from_black_alpha(140),
+            )
+            .with_blur_width(24.0),
+        );
+        paint_poster(ui, logos, poster, item, p, show_logos);
+        return;
+    }
+
+    let inner = rect.shrink2(vec2(rect.width() * 0.26, rect.height() * 0.24));
+    match logo_texture(ui, logos, item, inner.size() * 2.0, show_logos) {
+        Some((tex, size)) => {
+            let r = widgets::fit(size, inner);
+            widgets::rounded_image(ui.painter(), r, 6, tex, FULL_UV);
+        }
+        None => {
+            ui.painter().text(
+                inner.center(),
+                Align2::CENTER_CENTER,
+                theme::initials(&item.name),
+                theme::display_font(46.0),
+                Color32::from_white_alpha(230),
+            );
+        }
+    }
+
+    // Número de canal, con una sombra suave para que se lea sobre el logo.
+    let painter = ui.painter();
+    let pos = rect.right_top() + vec2(-16.0, 12.0);
+    let number = channel_number(item.num);
+    let font = theme::display_font(30.0);
+    painter.text(
+        pos + vec2(1.0, 1.5),
+        Align2::RIGHT_TOP,
+        &number,
+        font.clone(),
+        Color32::from_black_alpha(160),
     );
-    let text_color = if dark { Color32::WHITE } else { p.text };
-    ui.painter().text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        theme::initials(name),
-        FontId::new(font_size, theme::heading_family()),
-        text_color,
+    painter.text(
+        pos,
+        Align2::RIGHT_TOP,
+        number,
+        font,
+        theme::NIGHT.accent_text,
     );
+    widgets::paint_tag(
+        ui,
+        painter,
+        rect.left_bottom() + vec2(14.0, -36.0),
+        "En directo",
+        Some(p.on_live),
+        p.on_live,
+        p.live,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn summary_lists_kinds_in_spanish() {
+        assert_eq!(summary([20, 2, 2]), "20 canales, 2 películas y 2 series");
+        assert_eq!(summary([1, 0, 0]), "1 canal");
+        assert_eq!(summary([0, 3, 1]), "3 películas y 1 serie");
+        assert_eq!(summary([0, 0, 0]), "la lista está vacía");
+    }
+
+    #[test]
+    fn channel_numbers_are_padded() {
+        assert_eq!(channel_number(7), "007");
+        assert_eq!(channel_number(1234), "1234");
+    }
 }

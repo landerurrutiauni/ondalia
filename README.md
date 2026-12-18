@@ -4,6 +4,10 @@ Reproductor IPTV de escritorio escrito en Rust, con interfaz nativa ([egui](http
 
 ![Captura en tema oscuro](docs/captura-dark.png)
 
+| Películas y series | Tema claro |
+| --- | --- |
+| ![Cuadrícula de pósters](docs/captura-peliculas.png) | ![Captura en tema claro](docs/captura-light.png) |
+
 ## Funciones
 
 - **Fuentes M3U**: por URL o archivo local. Lee los atributos `tvg-id`, `tvg-name`, `tvg-logo` y `group-title`, además de `#EXTGRP`, `#EXTVLCOPT` (User-Agent y Referer) y las cabeceras estilo Kodi (`url|User-Agent=...`).
@@ -12,25 +16,38 @@ Reproductor IPTV de escritorio escrito en Rust, con interfaz nativa ([egui](http
 - Búsqueda instantánea sin distinguir tildes ni mayúsculas ("espana" encuentra "España"), con `Ctrl+F`.
 - Favoritos por fuente.
 - Logos de los canales con carga diferida y caché limitada. Si un canal no tiene logo, se muestran sus iniciales.
-- Navegación con teclado: `↑`/`↓` para moverse, `Enter` para reproducir y `Esc` para borrar la búsqueda.
-- Tema oscuro y tema claro.
+- Lista de canales numerada y cuadrícula de pósters para películas y series.
+- Navegación con teclado: `↑`/`↓` para moverse (y `←`/`→` en la cuadrícula), `Enter` para reproducir y `Esc` para borrar la búsqueda.
+- Tema oscuro y tema claro. El sistema visual está descrito en [`docs/DESIGN.md`](docs/DESIGN.md).
 - Las listas grandes (decenas de miles de canales) se manejan con fluidez: la lista solo dibuja las filas visibles.
 
 La reproducción se hace en **mpv** o **VLC**. La app detecta cuál está instalado; también se puede indicar otro reproductor en Ajustes.
 
-## Requisitos
+## Descargar
+
+En [Releases](../../releases) está el ejecutable de Windows (`iptv-rs-vX.Y.Z-windows-x64.exe`). No necesita instalación: se descarga y se abre. Para reproducir hace falta tener [mpv](https://mpv.io) o [VLC](https://www.videolan.org/vlc/).
+
+## Compilar
+
+Requisitos:
 
 - [Rust](https://rustup.rs) estable (edición 2024).
-- En Windows, Visual Studio Build Tools con la carga de trabajo «Desarrollo para el escritorio con C++».
-- [mpv](https://mpv.io) o [VLC](https://www.videolan.org/vlc/) para reproducir.
-
-## Compilar y ejecutar
+- En Windows, Visual Studio Build Tools con la carga de trabajo «Desarrollo para el escritorio con C++» (incluye `rc.exe`, que incrusta el icono en el `.exe`).
 
 ```powershell
-cargo run --release
+cargo build --release
 ```
 
-El ejecutable queda en `target/release/iptv-rs.exe`.
+El ejecutable queda en `target/release/iptv-rs.exe`, con su icono y los datos de versión. Es un único archivo: se puede copiar a cualquier carpeta.
+
+### Publicar una versión
+
+Al subir una etiqueta `vX.Y.Z`, el flujo [`release.yml`](.github/workflows/release.yml) pasa los tests, compila el ejecutable y lo publica en una nueva versión de GitHub:
+
+```powershell
+git tag v0.1.0
+git push origin v0.1.0
+```
 
 ## Uso
 
@@ -54,7 +71,7 @@ Hay un modo de desarrollo, controlado por variables de entorno, que sirve para r
 | `IPTV_DEMO=<ruta.m3u>` | Arranca con esa lista y no guarda ninguna configuración. |
 | `IPTV_SCREENSHOT=<salida.png>` | Guarda una captura de la ventana cuando la lista carga y cierra la app. |
 | `IPTV_THEME=light` | Fuerza el tema claro. |
-| `IPTV_VIEW=form\|settings\|movies\|series` | Abre ese diálogo o esa pestaña. |
+| `IPTV_VIEW=form\|settings\|movies\|series\|welcome` | Abre ese diálogo o esa pestaña (`welcome` arranca sin fuentes). |
 
 ### Estructura
 
@@ -65,8 +82,12 @@ Hay un modo de desarrollo, controlado por variables de entorno, que sirve para r
 | `src/model.rs` | Modelo común (`Item`, `Library`, categorías) |
 | `src/player.rs` | Detección y lanzamiento de mpv / VLC |
 | `src/net.rs` | Cliente HTTP (ureq) |
-| `src/app.rs` | Interfaz y estado de la aplicación |
-| `src/theme.rs` | Paleta, tipografía e icono |
+| `src/app.rs` | Pantallas y estado de la aplicación |
+| `src/widgets.rs` | Componentes propios (botones, pestañas, buscador...) |
+| `src/theme.rs` | Paleta, tipografía y estilo de egui |
+| `src/icons.rs` | Iconos vectoriales de la interfaz |
+| `src/icon.rs` | Icono del programa (ventana y `.exe`) |
+| `build.rs` | Incrusta el icono y la versión en el `.exe` de Windows |
 | `src/dev.rs` | Modo de capturas para desarrollo |
 
 ## Privacidad

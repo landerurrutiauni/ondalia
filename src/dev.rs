@@ -5,7 +5,8 @@
 //! - `IPTV_SCREENSHOT=<salida.png>`: cuando la lista ha cargado, selecciona un
 //!   canal, guarda una captura de la ventana y cierra la aplicación.
 //! - `IPTV_THEME=light`: fuerza el tema claro.
-//! - `IPTV_VIEW=form|settings|movies|series`: abre ese diálogo o pestaña.
+//! - `IPTV_VIEW=form|settings|movies|series|welcome`: abre ese diálogo o
+//!   pestaña (`welcome` arranca sin fuentes).
 
 use std::path::PathBuf;
 use std::sync::Arc;

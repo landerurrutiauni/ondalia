@@ -32,12 +32,22 @@ impl Kind {
         }
     }
 
-    pub fn icon(self) -> &'static str {
-        match self {
-            Kind::Live => "📺",
-            Kind::Movie => "🎬",
-            Kind::Series => "🎞",
-        }
+    /// "1 canal", "3 películas"...
+    pub fn count(self, n: usize) -> String {
+        let noun = match (self, n == 1) {
+            (Kind::Live, true) => "canal",
+            (Kind::Live, false) => "canales",
+            (Kind::Movie, true) => "película",
+            (Kind::Movie, false) => "películas",
+            (Kind::Series, _) => {
+                if n == 1 {
+                    "serie"
+                } else {
+                    "series"
+                }
+            }
+        };
+        format!("{} {noun}", crate::util::thousands(n))
     }
 }
 
@@ -67,6 +77,8 @@ pub struct Item {
     pub headers: StreamHeaders,
     /// Texto extra: sinopsis, valoración...
     pub info: Option<String>,
+    /// Número de canal dentro de su tipo (1, 2, 3...), en el orden de la fuente.
+    pub num: u32,
 }
 
 impl Item {
@@ -106,7 +118,13 @@ pub struct Library {
 impl Library {
     /// `preferred` da el orden de categorías que indica el servidor (Xtream);
     /// las demás se añaden en orden de aparición.
-    pub fn build(items: Vec<Item>, preferred: [Vec<String>; 3]) -> Self {
+    pub fn build(mut items: Vec<Item>, preferred: [Vec<String>; 3]) -> Self {
+        let mut next = [0u32; 3];
+        for it in &mut items {
+            next[it.kind.idx()] += 1;
+            it.num = next[it.kind.idx()];
+        }
+
         let mut groups: [Vec<(String, usize)>; 3] = Default::default();
         let mut counts = [0usize; 3];
 
@@ -167,5 +185,15 @@ mod tests {
             vec![("Noticias".to_owned(), 1), ("Deportes".to_owned(), 2)]
         );
         assert_eq!(lib.groups[1], vec![(UNCATEGORIZED.to_owned(), 1)]);
+        let nums: Vec<u32> = lib.items.iter().map(|i| i.num).collect();
+        assert_eq!(nums, [1, 2, 3, 1]);
+    }
+
+    #[test]
+    fn counts_read_naturally() {
+        assert_eq!(Kind::Live.count(1), "1 canal");
+        assert_eq!(Kind::Live.count(1200), "1.200 canales");
+        assert_eq!(Kind::Movie.count(0), "0 películas");
+        assert_eq!(Kind::Series.count(1), "1 serie");
     }
 }
