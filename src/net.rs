@@ -54,6 +54,39 @@ fn read_text(mut resp: Response<Body>, url: &str) -> Result<String, String> {
     Ok(decode_text(&bytes))
 }
 
+/// Comprueba un stream que no se pudo reproducir para explicar el motivo.
+///
+/// Solo se leen las cabeceras de la respuesta; `fallback` es lo que se dice
+/// si el servidor responde bien y el fallo está en el propio vídeo.
+pub fn probe(url: &str, user_agent: &str, fallback: &str) -> String {
+    let agent: Agent = Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(10)))
+        .timeout_recv_response(Some(Duration::from_secs(15)))
+        .user_agent(match user_agent.trim() {
+            "" => DEFAULT_USER_AGENT,
+            ua => ua,
+        })
+        .build()
+        .into();
+    match agent.get(url).call() {
+        Err(e) => describe(&e, url),
+        Ok(resp) => {
+            let html = resp
+                .headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|t| t.contains("text/html"));
+            if html {
+                "El enlace devuelve una página web en vez de vídeo. Puede que la suscripción \
+                 haya caducado."
+                    .to_owned()
+            } else {
+                fallback.to_owned()
+            }
+        }
+    }
+}
+
 /// Traduce un error de red a un mensaje que se entiende sin saber HTTP.
 ///
 /// Solo se nombra el servidor, nunca la URL completa: en las listas de los

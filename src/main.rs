@@ -8,9 +8,11 @@ mod icons;
 mod m3u;
 mod model;
 mod net;
+mod playback;
 mod player;
 mod theme;
 mod util;
+mod vlc;
 mod widgets;
 mod xtream;
 
@@ -56,6 +58,8 @@ fn main() -> eframe::Result {
     install_panic_log();
     let dev = dev::DevOptions::from_env();
     let options = eframe::NativeOptions {
+        // Las pruebas automáticas no tocan nada guardado, ni la ventana.
+        persist_window: !dev.active(),
         viewport: egui::ViewportBuilder::default()
             .with_title("IPTV Player")
             .with_app_id(APP_ID)

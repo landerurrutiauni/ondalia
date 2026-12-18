@@ -36,6 +36,17 @@ pub enum Icon {
     Moon,
     ChevronDown,
     Check,
+    Pause,
+    Volume,
+    Muted,
+    /// Pantalla completa.
+    Expand,
+    /// Salir de pantalla completa.
+    Shrink,
+    /// Ver en grande dentro de la ventana.
+    Theater,
+    /// Volver a la pantalla pequeña del panel.
+    Mini,
 }
 
 /// Puntos de un arco (ángulos en radianes; el eje Y apunta hacia abajo).
@@ -292,6 +303,61 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             let bold = Stroke::new((2.2 * s).max(1.4), color);
             let pts = vec![p(4.6, 10.4), p(8.2, 14.0), p(15.4, 6.2)];
             painter.add(Shape::line(pts, bold));
+        }
+        Icon::Pause => {
+            for x in [5.2, 11.6] {
+                painter.rect_filled(
+                    Rect::from_min_max(p(x, 3.8), p(x + 3.2, 16.2)),
+                    (1.0 * s) as u8,
+                    color,
+                );
+            }
+        }
+        Icon::Volume | Icon::Muted => {
+            let speaker = [
+                (2.8, 7.6),
+                (6.2, 7.6),
+                (10.2, 4.0),
+                (10.2, 16.0),
+                (6.2, 12.4),
+                (2.8, 12.4),
+            ];
+            poly(&speaker, true);
+            if icon == Icon::Volume {
+                let c = p(10.2, 10.0);
+                for (r, a) in [(3.4, 0.11), (6.4, 0.13)] {
+                    painter.add(Shape::line(arc(c, r * s, -a * TAU, a * TAU, 10), stroke));
+                }
+            } else {
+                line((13.2, 7.4), (17.6, 12.6));
+                line((17.6, 7.4), (13.2, 12.6));
+            }
+        }
+        Icon::Expand => {
+            poly(&[(3.0, 7.6), (3.0, 3.0), (7.6, 3.0)], false);
+            poly(&[(12.4, 3.0), (17.0, 3.0), (17.0, 7.6)], false);
+            poly(&[(17.0, 12.4), (17.0, 17.0), (12.4, 17.0)], false);
+            poly(&[(7.6, 17.0), (3.0, 17.0), (3.0, 12.4)], false);
+        }
+        Icon::Shrink => {
+            poly(&[(7.6, 3.0), (7.6, 7.6), (3.0, 7.6)], false);
+            poly(&[(12.4, 3.0), (12.4, 7.6), (17.0, 7.6)], false);
+            poly(&[(17.0, 12.4), (12.4, 12.4), (12.4, 17.0)], false);
+            poly(&[(3.0, 12.4), (7.6, 12.4), (7.6, 17.0)], false);
+        }
+        Icon::Theater => {
+            rrect(2.4, 4.6, 17.6, 15.4, 2.0);
+            line((6.4, 10.0), (13.6, 10.0));
+            poly(&[(8.4, 8.0), (6.4, 10.0), (8.4, 12.0)], false);
+            poly(&[(11.6, 8.0), (13.6, 10.0), (11.6, 12.0)], false);
+        }
+        Icon::Mini => {
+            rrect(2.4, 4.0, 17.6, 16.0, 2.0);
+            painter.rect_filled(
+                Rect::from_min_max(p(9.8, 9.6), p(15.4, 13.8)),
+                (1.0 * s) as u8,
+                color,
+            );
         }
     }
 }

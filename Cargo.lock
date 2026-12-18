@@ -1743,12 +1743,13 @@ dependencies = [
 
 [[package]]
 name = "iptv-rs"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "base64",
  "eframe",
  "egui_extras",
  "image",
+ "libloading",
  "rfd",
  "serde",
  "serde_json",

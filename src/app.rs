@@ -12,12 +12,13 @@ use serde::{Deserialize, Serialize};
 use crate::dev::{self, DevOptions};
 use crate::icons::{self, Icon};
 use crate::model::{Item, Kind, Library, StreamHeaders};
+use crate::playback::{self, Layout as PlayerLayout, Playback};
 use crate::player::{self, Detected, PlayerChoice};
 use crate::theme::{self, Palette};
 use crate::util::{decode_text, fold, now_unix, thousands};
 use crate::widgets::{self, CONTROL_H, Tone};
 use crate::xtream::{self, Account, Creds, EpgEntry, Season};
-use crate::{m3u, net};
+use crate::{m3u, net, vlc};
 
 // ---------------------------------------------------------------------------
 // Configuración persistente
@@ -76,6 +77,8 @@ struct Settings {
     favorites: HashMap<String, BTreeSet<String>>,
     dark: bool,
     show_logos: bool,
+    volume: u8,
+    muted: bool,
 }
 
 impl Default for Settings {
@@ -89,6 +92,8 @@ impl Default for Settings {
             favorites: HashMap::new(),
             dark: true,
             show_logos: true,
+            volume: 80,
+            muted: false,
         }
     }
 }
@@ -226,6 +231,12 @@ pub struct IptvApp {
     grid_cols: usize,
     logos: LogoCache,
     brand: egui::TextureHandle,
+    /// Reproducción integrada en curso.
+    playback: Option<Playback>,
+    /// La ventana estaba maximizada antes de pasar a pantalla completa.
+    maximized_before_full: bool,
+    /// Peticiones de los controles del vídeo, aplicadas al final del fotograma.
+    player_requests: Vec<playback::Request>,
     dev: DevOptions,
     dev_frames: u32,
 }
@@ -234,6 +245,10 @@ const ROW_H: f32 = 52.0;
 
 impl IptvApp {
     pub fn new(cc: &eframe::CreationContext<'_>, dev: DevOptions) -> Self {
+        // Si se cerró viendo un vídeo a pantalla completa, eframe restaura la
+        // ventana así; sin vídeo no tiene sentido.
+        cc.egui_ctx
+            .send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
         egui_extras::install_image_loaders(&cc.egui_ctx);
         theme::install_fonts(&cc.egui_ctx);
 
@@ -255,6 +270,10 @@ impl IptvApp {
                 dark: !dev.light,
                 ..Default::default()
             };
+        }
+        if dev.play.is_some() {
+            // Las pruebas automáticas no deben sonar por los altavoces.
+            s.muted = true;
         }
         if dev.view.as_deref() == Some("welcome") {
             s.sources.clear();
@@ -303,6 +322,9 @@ impl IptvApp {
             logos: LogoCache::default(),
             brand: widgets::brand_texture(&cc.egui_ctx),
             dev,
+            playback: None,
+            maximized_before_full: false,
+            player_requests: Vec::new(),
             dev_frames: 0,
         };
         app.start_load(&cc.egui_ctx);
@@ -339,6 +361,10 @@ impl IptvApp {
         self.filtered.clear();
         self.group = GroupSel::All;
         self.logos.clear(ctx);
+        if let Some(pb) = &mut self.playback {
+            // Los índices de la biblioteca cambian al recargar.
+            pb.media.item = None;
+        }
 
         let tx = self.tx.clone();
         let ctx = ctx.clone();
@@ -484,7 +510,36 @@ impl IptvApp {
         }
     }
 
-    fn play(&mut self, title: &str, url: &str, headers: &StreamHeaders) {
+    /// Reproduce dentro de la app si se puede; si no, en un programa aparte.
+    fn play(&mut self, media: playback::Media, ctx: &egui::Context) {
+        if self.s.player == PlayerChoice::Auto {
+            match vlc::engine(self.detected.vlc.as_deref()) {
+                Ok(engine) => {
+                    let (layout, before_full) = match &self.playback {
+                        Some(pb) => (pb.layout, pb.before_full),
+                        None if media.live => (PlayerLayout::Mini, PlayerLayout::Mini),
+                        None => (PlayerLayout::Large, PlayerLayout::Large),
+                    };
+                    self.status = Some((format!("Reproduciendo «{}»", media.title), false));
+                    let mut pb = Playback::new(engine, media, &self.s.user_agent, layout, ctx);
+                    pb.before_full = before_full;
+                    pb.force_controls = self.dev.play.is_some();
+                    self.playback = Some(pb);
+                    return;
+                }
+                Err(e) if self.detected.mpv.is_none() && self.detected.vlc.is_none() => {
+                    self.status = Some((e.to_owned(), true));
+                    return;
+                }
+                // Sin motor integrado: se abre mpv o VLC aparte.
+                Err(_) => {}
+            }
+        }
+        self.close_playback(ctx);
+        self.play_external(&media.title, &media.url, &media.headers);
+    }
+
+    fn play_external(&mut self, title: &str, url: &str, headers: &StreamHeaders) {
         self.status = Some(
             match player::play(
                 self.s.player,
@@ -500,14 +555,22 @@ impl IptvApp {
         );
     }
 
-    fn play_item(&mut self, idx: usize) {
+    fn play_item(&mut self, idx: usize, ctx: &egui::Context) {
         let Some(item) = self.library.as_ref().and_then(|l| l.items.get(idx)) else {
             return;
         };
         match item.url.clone() {
             Some(url) => {
-                let (title, headers) = (item.name.clone(), item.headers.clone());
-                self.play(&title, &url, &headers);
+                let media = playback::Media {
+                    title: item.name.clone(),
+                    subtitle: item.group.clone(),
+                    number: Some(item.num),
+                    live: item.kind == Kind::Live,
+                    item: Some(idx),
+                    url,
+                    headers: item.headers.clone(),
+                };
+                self.play(media, ctx);
             }
             None => {
                 self.status = Some(("Elige un episodio en el panel de la derecha.".into(), false));
@@ -532,7 +595,7 @@ impl IptvApp {
                 Action::Select(i) => self.select(i, ctx),
                 Action::Play(i) => {
                     self.select(i, ctx);
-                    self.play_item(i);
+                    self.play_item(i, ctx);
                 }
                 Action::ToggleFav(id) => self.toggle_fav(id),
                 Action::CopyUrl(i) => {
@@ -547,7 +610,21 @@ impl IptvApp {
                     }
                 }
                 Action::PlayUrl { title, url } => {
-                    self.play(&title, &url, &StreamHeaders::default())
+                    let series = self
+                        .selected
+                        .and_then(|i| self.library.as_ref().and_then(|l| l.items.get(i)))
+                        .map(|it| it.name.clone())
+                        .unwrap_or_default();
+                    let media = playback::Media {
+                        title,
+                        subtitle: series,
+                        number: None,
+                        live: false,
+                        item: self.selected,
+                        url,
+                        headers: StreamHeaders::default(),
+                    };
+                    self.play(media, ctx);
                 }
             }
         }
@@ -595,6 +672,26 @@ impl IptvApp {
                     .unwrap_or_default(),
             );
         }
+        if let Some(mode) = self.dev.play.clone() {
+            if self.dev_frames == 8
+                && let Some(idx) = self.selected
+            {
+                self.play_item(idx, ctx);
+                let layout = match mode.as_str() {
+                    "large" => PlayerLayout::Large,
+                    "full" => PlayerLayout::Full,
+                    _ => PlayerLayout::Mini,
+                };
+                self.set_player_layout(layout, ctx);
+            }
+            // Espera a tener imagen o un error definitivo (máx. ~60 s).
+            let settled = self.playback.as_ref().is_some_and(Playback::settled);
+            if self.dev_frames > 8 && (settled || self.dev_frames > 3600) {
+                self.dev.play = None;
+                self.dev_frames = 140;
+            }
+            return;
+        }
         if self.dev_frames == 150 {
             dev::capture(ctx, out);
         }
@@ -613,6 +710,9 @@ impl IptvApp {
             )
         });
         if self.form.is_some() || self.show_settings || self.confirm_delete.is_some() {
+            return;
+        }
+        if self.player_keys(ctx, (up, down, left, right, esc)) {
             return;
         }
         if find {
@@ -651,8 +751,175 @@ impl IptvApp {
             self.scroll_to_row = Some(next / cols);
         }
         if enter && let Some(i) = self.selected {
-            self.play_item(i);
+            self.play_item(i, ctx);
         }
+    }
+}
+
+impl IptvApp {
+    // ------------------------------------------------------------ reproductor
+
+    /// Teclas del reproductor. Devuelve `true` si se han usado (en grande o a
+    /// pantalla completa las flechas son del vídeo, no de la lista).
+    fn player_keys(
+        &mut self,
+        ctx: &egui::Context,
+        (up, down, left, right, esc): (bool, bool, bool, bool, bool),
+    ) -> bool {
+        if ctx.text_edit_focused() {
+            return false;
+        }
+        let Some(pb) = &mut self.playback else {
+            return false;
+        };
+        let (space, f, m) = ctx.input(|i| {
+            (
+                i.key_pressed(Key::Space),
+                i.key_pressed(Key::F) && !i.modifiers.command,
+                i.key_pressed(Key::M) && !i.modifiers.command,
+            )
+        });
+        let layout = pb.layout;
+        if space {
+            pb.toggle_pause();
+        }
+        if m {
+            self.s.muted = !self.s.muted;
+            pb.apply_audio(self.s.volume, self.s.muted);
+        }
+        if f {
+            let target = if layout == PlayerLayout::Full {
+                pb.before_full
+            } else {
+                PlayerLayout::Full
+            };
+            self.player_requests
+                .push(playback::Request::SetLayout(target));
+        }
+        if layout == PlayerLayout::Mini {
+            return space || f || m;
+        }
+        if esc {
+            let target = if layout == PlayerLayout::Full {
+                pb.before_full
+            } else {
+                PlayerLayout::Mini
+            };
+            self.player_requests
+                .push(playback::Request::SetLayout(target));
+        }
+        if pb.media.live {
+            // Como con un mando: arriba y abajo cambian de canal.
+            if up || down {
+                self.zap(if down { 1 } else { -1 }, ctx);
+            }
+        } else {
+            if left || right {
+                pb.seek_by(if right { 10_000 } else { -10_000 });
+            }
+            if up || down {
+                let v = i16::from(self.s.volume) + if up { 5 } else { -5 };
+                self.s.volume = v.clamp(0, 100) as u8;
+                self.s.muted = false;
+                pb.apply_audio(self.s.volume, self.s.muted);
+            }
+        }
+        true
+    }
+
+    /// Canal anterior o siguiente de la lista visible.
+    fn zap(&mut self, delta: isize, ctx: &egui::Context) {
+        let Some(cur) = self.playback.as_ref().and_then(|pb| pb.media.item) else {
+            return;
+        };
+        let Some(pos) = self.filtered.iter().position(|&i| i == cur) else {
+            return;
+        };
+        let next = (pos as isize + delta).clamp(0, self.filtered.len() as isize - 1) as usize;
+        if next != pos {
+            let idx = self.filtered[next];
+            self.select(idx, ctx);
+            self.scroll_to_row = Some(next);
+            self.play_item(idx, ctx);
+        }
+    }
+
+    /// Dibuja el vídeo en `rect` y guarda lo que pidan sus controles.
+    fn player_view(&mut self, ui: &mut egui::Ui, rect: Rect, p: &Palette) {
+        // El mismo orden que usa `player::play` en modo automático.
+        let external = if self.detected.mpv.is_some() {
+            Some("mpv")
+        } else if self.detected.vlc.is_some() {
+            Some("VLC")
+        } else {
+            None
+        };
+        if let Some(pb) = &mut self.playback {
+            let req = pb.ui(ui, rect, p, &mut self.s.volume, &mut self.s.muted, external);
+            self.player_requests.extend(req);
+        }
+    }
+
+    fn handle_player_requests(&mut self, ctx: &egui::Context) {
+        for r in std::mem::take(&mut self.player_requests) {
+            match r {
+                playback::Request::Close => self.close_playback(ctx),
+                playback::Request::Retry => {
+                    if let Some(pb) = &mut self.playback {
+                        pb.retry(ctx);
+                    }
+                }
+                playback::Request::External => {
+                    if let Some(pb) = &self.playback {
+                        let (title, url, headers) = (
+                            pb.media.title.clone(),
+                            pb.media.url.clone(),
+                            pb.media.headers.clone(),
+                        );
+                        self.close_playback(ctx);
+                        self.play_external(&title, &url, &headers);
+                    }
+                }
+                playback::Request::SetLayout(l) => self.set_player_layout(l, ctx),
+            }
+        }
+    }
+
+    fn set_player_layout(&mut self, layout: PlayerLayout, ctx: &egui::Context) {
+        let Some(pb) = &mut self.playback else {
+            return;
+        };
+        if pb.layout == layout {
+            return;
+        }
+        let was_full = pb.layout == PlayerLayout::Full;
+        if layout == PlayerLayout::Full {
+            pb.before_full = pb.layout;
+        }
+        pb.layout = layout;
+        if layout == PlayerLayout::Full {
+            self.maximized_before_full = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+        } else if was_full {
+            self.leave_fullscreen(ctx);
+        }
+    }
+
+    fn leave_fullscreen(&self, ctx: &egui::Context) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+        if self.maximized_before_full {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+        }
+    }
+
+    fn close_playback(&mut self, ctx: &egui::Context) {
+        let Some(pb) = self.playback.take() else {
+            return;
+        };
+        if pb.layout == PlayerLayout::Full {
+            self.leave_fullscreen(ctx);
+        }
+        self.status = None;
     }
 }
 
@@ -737,8 +1004,24 @@ impl eframe::App for IptvApp {
         if self.dirty {
             self.refilter();
         }
+        if let Some(pb) = &mut self.playback {
+            pb.tick(&ctx, self.s.volume, self.s.muted);
+        }
         let p = theme::palette(self.s.dark);
         let has_library = self.library.is_some();
+        let layout = self.playback.as_ref().map(|pb| pb.layout);
+
+        if layout == Some(PlayerLayout::Full) {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::new().fill(Color32::BLACK))
+                .show(ui, |ui| {
+                    let rect = ui.max_rect();
+                    self.player_view(ui, rect, &p);
+                });
+            self.handle_player_requests(&ctx);
+            self.dev_tick(&ctx);
+            return;
+        }
 
         egui::Panel::top("top")
             .frame(
@@ -763,7 +1046,14 @@ impl eframe::App for IptvApp {
             )
             .show(ui, |ui| self.status_bar(ui, &p));
 
-        if has_library {
+        if layout == Some(PlayerLayout::Large) {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::new().fill(Color32::BLACK))
+                .show(ui, |ui| {
+                    let rect = ui.max_rect();
+                    self.player_view(ui, rect, &p);
+                });
+        } else if has_library {
             egui::Panel::left("groups")
                 .resizable(true)
                 .default_size(244.0)
@@ -789,18 +1079,25 @@ impl eframe::App for IptvApp {
                 .show(ui, |ui| self.details_panel(ui, &p));
         }
 
-        egui::CentralPanel::default()
-            .frame(
-                egui::Frame::new()
-                    .fill(p.bg)
-                    .inner_margin(Margin::symmetric(16, 14)),
-            )
-            .show(ui, |ui| self.center(ui, &p));
+        if layout != Some(PlayerLayout::Large) {
+            egui::CentralPanel::default()
+                .frame(
+                    egui::Frame::new()
+                        .fill(p.bg)
+                        .inner_margin(Margin::symmetric(16, 14)),
+                )
+                .show(ui, |ui| self.center(ui, &p));
+        }
 
         self.source_dialog(&ctx, &p);
         self.settings_dialog(&ctx, &p);
         self.delete_dialog(&ctx, &p);
+        self.handle_player_requests(&ctx);
         self.dev_tick(&ctx);
+    }
+
+    fn persist_egui_memory(&self) -> bool {
+        !self.dev.active()
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
@@ -987,7 +1284,12 @@ impl IptvApp {
     fn status_bar(&mut self, ui: &mut egui::Ui, p: &Palette) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            match &self.status {
+            let playback_error = self
+                .playback
+                .as_ref()
+                .and_then(|pb| pb.error())
+                .map(|e| (e.to_owned(), true));
+            match playback_error.as_ref().or(self.status.as_ref()) {
                 Some((msg, true)) => {
                     inline_icon(ui, Icon::Warning, 14.0, p.danger);
                     ui.label(RichText::new(msg).size(12.5).color(p.danger));
@@ -1043,10 +1345,10 @@ impl IptvApp {
     fn player_name(&self) -> &'static str {
         match self.s.player {
             PlayerChoice::Auto => {
-                if self.detected.mpv.is_some() {
+                if self.detected.vlc.is_some() {
+                    "integrado"
+                } else if self.detected.mpv.is_some() {
                     "mpv"
-                } else if self.detected.vlc.is_some() {
-                    "VLC"
                 } else {
                     "no encontrado"
                 }
@@ -1723,11 +2025,12 @@ impl IptvApp {
                     );
                 });
             } else {
-                ui.label(
-                    RichText::new(format!("Los canales se abrirán en {}.", self.player_name()))
-                        .size(13.0)
-                        .color(p.text_weak),
-                );
+                let text = if self.player_name() == "integrado" {
+                    "Los canales se verán aquí mismo.".to_owned()
+                } else {
+                    format!("Los canales se abrirán en {}.", self.player_name())
+                };
+                ui.label(RichText::new(text).size(13.0).color(p.text_weak));
             }
         });
     }
@@ -1772,15 +2075,21 @@ impl IptvApp {
             .id_salt("details")
             .auto_shrink(false)
             .show(ui, |ui| {
-                // "Pantalla" con el logo o el póster.
+                // "Pantalla": el vídeo si hay algo sonando; si no, el logo o
+                // el póster.
                 let w = ui.available_width();
-                let h = if item.kind == Kind::Live {
+                let playing = self.playback.is_some();
+                let h = if item.kind == Kind::Live || playing {
                     (w * 9.0 / 16.0).round()
                 } else {
                     (w * 0.78).round()
                 };
                 let (screen, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
-                paint_screen(ui, &mut self.logos, screen, &item, p, show_logos);
+                if playing {
+                    self.player_view(ui, screen, p);
+                } else {
+                    paint_screen(ui, &mut self.logos, screen, &item, p, show_logos);
+                }
 
                 ui.add_space(16.0);
                 ui.label(
@@ -2220,9 +2529,21 @@ impl IptvApp {
                 };
                 ui.spacing_mut().item_spacing.y = 2.0;
                 for (choice, name, detail) in [
-                    (PlayerChoice::Auto, "Automático", "mpv si está instalado y, si no, VLC".to_owned()),
-                    (PlayerChoice::Mpv, "mpv", found(&self.detected.mpv)),
-                    (PlayerChoice::Vlc, "VLC", found(&self.detected.vlc)),
+                    (
+                        PlayerChoice::Auto,
+                        "Dentro de la app",
+                        match vlc::engine(self.detected.vlc.as_deref()) {
+                            Ok(engine) => format!(
+                                "Motor de VLC {} ({})",
+                                engine.version,
+                                engine.dir.display()
+                            ),
+                            Err(_) => "Con el motor de VLC. Si no está, se abre mpv o VLC aparte."
+                                .to_owned(),
+                        },
+                    ),
+                    (PlayerChoice::Mpv, "mpv, en otra ventana", found(&self.detected.mpv)),
+                    (PlayerChoice::Vlc, "VLC, en otra ventana", found(&self.detected.vlc)),
                     (PlayerChoice::Custom, "Otro programa", String::new()),
                 ] {
                     if widgets::radio_row(ui, self.s.player == choice, name, &detail, p).clicked() {
@@ -2251,6 +2572,16 @@ impl IptvApp {
                         {
                             self.s.player_path = path.display().to_string();
                         }
+                    });
+                }
+                if self.s.player == PlayerChoice::Auto
+                    && self.detected.vlc.is_some()
+                    && let Err(e) = vlc::engine(self.detected.vlc.as_deref())
+                {
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        inline_icon(ui, Icon::Warning, 14.0, p.danger);
+                        ui.label(RichText::new(e).size(13.0).color(p.danger));
                     });
                 }
                 if self.detected.mpv.is_none() && self.detected.vlc.is_none() {

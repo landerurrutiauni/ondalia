@@ -7,6 +7,8 @@
 //! - `IPTV_THEME=light`: fuerza el tema claro.
 //! - `IPTV_VIEW=form|settings|movies|series|welcome`: abre ese diálogo o
 //!   pestaña (`welcome` arranca sin fuentes).
+//! - `IPTV_PLAY=mini|large|full`: reproduce el canal seleccionado en el
+//!   reproductor integrado y hace la captura cuando hay imagen o un error.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -19,6 +21,7 @@ pub struct DevOptions {
     pub screenshot: Option<PathBuf>,
     pub light: bool,
     pub view: Option<String>,
+    pub play: Option<String>,
 }
 
 impl DevOptions {
@@ -28,12 +31,16 @@ impl DevOptions {
             screenshot: std::env::var_os("IPTV_SCREENSHOT").map(PathBuf::from),
             light: std::env::var("IPTV_THEME").is_ok_and(|t| t.eq_ignore_ascii_case("light")),
             view: std::env::var("IPTV_VIEW").ok().filter(|s| !s.is_empty()),
+            play: std::env::var("IPTV_PLAY").ok().filter(|s| !s.is_empty()),
         }
     }
 
     /// En modo de desarrollo no se guarda la configuración del usuario.
     pub fn active(&self) -> bool {
-        self.demo.is_some() || self.screenshot.is_some() || self.view.is_some()
+        self.demo.is_some()
+            || self.screenshot.is_some()
+            || self.view.is_some()
+            || self.play.is_some()
     }
 }
 

@@ -21,11 +21,30 @@ Reproductor IPTV de escritorio escrito en Rust, con interfaz nativa ([egui](http
 - Tema oscuro y tema claro. El sistema visual está descrito en [`docs/DESIGN.md`](docs/DESIGN.md).
 - Las listas grandes (decenas de miles de canales) se manejan con fluidez: la lista solo dibuja las filas visibles.
 
-La reproducción se hace en **mpv** o **VLC**. La app detecta cuál está instalado; también se puede indicar otro reproductor en Ajustes.
+### Reproductor integrado
+
+Los canales y las películas se ven dentro de la propia ventana, con el motor de VLC 3 (64 bits). Hay tres tamaños:
+
+- **En el panel**: el canal se ve en la pantalla de la derecha mientras sigues navegando por la lista.
+- **En grande**: ocupa la ventana. Es el tamaño con el que se abren las películas y los episodios.
+- **Pantalla completa**: con `F` o doble clic sobre el vídeo.
+
+| Tecla | Acción |
+| --- | --- |
+| `Espacio` | Pausa / reanudar |
+| `F` | Pantalla completa |
+| `M` | Silenciar |
+| `Esc` | Salir de pantalla completa o volver al panel |
+| `↑` / `↓` (en grande) | Canal anterior / siguiente; en películas, volumen |
+| `←` / `→` (en grande) | Retroceder / avanzar 10 s en películas |
+
+Si un canal no se puede ver, la app lo dice en el propio reproductor y comprueba el enlace para explicar el motivo: servidor caído, usuario o contraseña rechazados, enlace que no existe, suscripción caducada… Desde ahí se puede reintentar o abrirlo en mpv o VLC.
+
+La app usa el VLC instalado. También vale una carpeta `vlc` con VLC portátil junto al ejecutable. Si no hay VLC, o si en Ajustes eliges mpv o VLC, los canales se abren en una ventana aparte.
 
 ## Descargar
 
-En [Releases](../../releases) está el ejecutable de Windows (`iptv-rs-vX.Y.Z-windows-x64.exe`). No necesita instalación: se descarga y se abre. Para reproducir hace falta tener [mpv](https://mpv.io) o [VLC](https://www.videolan.org/vlc/).
+En [Releases](../../releases) está el ejecutable de Windows (`iptv-rs-vX.Y.Z-windows-x64.exe`). No necesita instalación: se descarga y se abre. Para reproducir hace falta tener [VLC](https://www.videolan.org/vlc/) de 64 bits (para el reproductor integrado) o [mpv](https://mpv.io).
 
 ## Compilar
 
@@ -79,6 +98,9 @@ Hay un modo de desarrollo, controlado por variables de entorno, que sirve para r
 | `IPTV_SCREENSHOT=<salida.png>` | Guarda una captura de la ventana cuando la lista carga y cierra la app. |
 | `IPTV_THEME=light` | Fuerza el tema claro. |
 | `IPTV_VIEW=form\|settings\|movies\|series\|welcome` | Abre ese diálogo o esa pestaña (`welcome` arranca sin fuentes). |
+| `IPTV_PLAY=mini\|large\|full` | Reproduce el canal seleccionado, sin sonido, en ese tamaño. Con `IPTV_SCREENSHOT`, la captura se hace cuando hay imagen o un error. |
+
+En el modo de desarrollo no se guarda nada: ni la configuración ni la posición de la ventana.
 
 ### Estructura
 
@@ -87,7 +109,9 @@ Hay un modo de desarrollo, controlado por variables de entorno, que sirve para r
 | `src/m3u.rs` | Parser M3U extendido |
 | `src/xtream.rs` | Cliente de la API Xtream Codes (`player_api.php`) |
 | `src/model.rs` | Modelo común (`Item`, `Library`, categorías) |
-| `src/player.rs` | Detección y lanzamiento de mpv / VLC |
+| `src/player.rs` | Detección y lanzamiento de mpv / VLC en otra ventana |
+| `src/vlc.rs` | Carga de libVLC en tiempo de ejecución y recepción de los fotogramas |
+| `src/playback.rs` | Reproductor integrado: estados, errores y controles |
 | `src/net.rs` | Cliente HTTP (ureq) |
 | `src/app.rs` | Pantallas y estado de la aplicación |
 | `src/widgets.rs` | Componentes propios (botones, pestañas, buscador...) |
@@ -103,7 +127,7 @@ La configuración (fuentes, credenciales de Xtream y favoritos) se guarda **en t
 
 ## Próximos pasos
 
-- Reproductor integrado en la ventana (libmpv).
+- Elegir pista de audio y subtítulos en el reproductor integrado.
 - Guía XMLTV completa para listas M3U (`url-tvg`).
 - Catch-up / timeshift en Xtream.
 - Guardado de credenciales en el almacén seguro del sistema.
