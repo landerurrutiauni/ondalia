@@ -1,6 +1,6 @@
 [package]
 name = "ondalia"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 description = "Ondalia: reproductor IPTV de escritorio para listas M3U y cuentas Xtream Codes"
 license = "MIT"

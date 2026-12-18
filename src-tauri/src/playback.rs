@@ -5,7 +5,9 @@
 //! propio reproductor.
 
 use std::ffi::c_void;
-use std::sync::mpsc::{self, Receiver};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -64,6 +66,11 @@ pub struct Session {
     user_agent: String,
     hwnd: isize,
     player: Option<vlc::Player>,
+    /// Reproductor pedido al hilo de VLC que aún no ha llegado.
+    pending: Option<Receiver<Result<vlc::Player, String>>>,
+    /// Se marca al cambiar de canal o reintentar: si el reproductor pedido
+    /// aún no se ha creado, ya no se crea.
+    cancelled: Arc<AtomicBool>,
     phase: Phase,
     started: Instant,
     probe: Option<Receiver<String>>,
@@ -74,10 +81,35 @@ pub struct Session {
     last_seek: Option<(Instant, i64)>,
 }
 
-/// Para y libera un reproductor sin bloquear a quien llama: VLC puede tardar
-/// en cerrar una conexión que no responde.
+/// Un único hilo crea y suelta los reproductores, de uno en uno y en orden.
+///
+/// VLC no deja que dos reproductores dibujen en la misma ventana: si al
+/// cambiar de canal el anterior aún no se ha soltado cuando el nuevo saca la
+/// primera imagen, el nuevo abre una ventana suya («VLC (Direct3D11
+/// output)») fuera de la app, y no se puede cerrar. En orden, el anterior
+/// siempre está suelto antes de que empiece el siguiente. Y como el trabajo
+/// se hace aquí, la interfaz no espera aunque VLC tarde en cerrar una
+/// conexión que no responde.
+fn vlc_thread() -> &'static Sender<Box<dyn FnOnce() + Send>> {
+    static JOBS: OnceLock<Sender<Box<dyn FnOnce() + Send>>> = OnceLock::new();
+    JOBS.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<Box<dyn FnOnce() + Send>>();
+        std::thread::Builder::new()
+            .name("vlc".into())
+            .spawn(move || {
+                for job in rx {
+                    job();
+                }
+            })
+            .expect("no se pudo crear el hilo de VLC");
+        tx
+    })
+}
+
+/// Para y libera un reproductor sin bloquear a quien llama.
 pub fn release(player: vlc::Player) {
-    std::thread::spawn(move || drop(player));
+    // El hilo vive lo que la app: el envío no falla.
+    let _ = vlc_thread().send(Box::new(move || drop(player)));
 }
 
 impl Session {
@@ -93,6 +125,8 @@ impl Session {
             user_agent: user_agent.to_owned(),
             hwnd: hwnd as isize,
             player: None,
+            pending: None,
+            cancelled: Arc::new(AtomicBool::new(false)),
             phase: Phase::Connecting,
             started: Instant::now(),
             probe: None,
@@ -125,32 +159,45 @@ impl Session {
         self.volume_applied = false;
         self.paused = false;
         self.phase = Phase::Connecting;
-        match self
-            .engine
-            .play(&self.media.url, &options, self.hwnd as *mut c_void)
-        {
-            Ok(player) => self.player = Some(player),
-            Err(message) => {
-                self.phase = Phase::Failed {
-                    message,
-                    checking: false,
-                }
+        // El reproductor lo crea el hilo de VLC, después de soltar los
+        // anteriores; llega en `tick`.
+        self.discard();
+        self.cancelled = Arc::new(AtomicBool::new(false));
+        let cancelled = Arc::clone(&self.cancelled);
+        let (tx, rx) = mpsc::channel();
+        let (engine, url, hwnd) = (self.engine, self.media.url.clone(), self.hwnd);
+        let _ = vlc_thread().send(Box::new(move || {
+            if cancelled.load(Ordering::Relaxed) {
+                return;
             }
-        }
+            // Si ya nadie lo espera, el envío falla y el reproductor se
+            // suelta aquí mismo, antes del siguiente trabajo.
+            let _ = tx.send(engine.play(&url, &options, hwnd as *mut c_void));
+        }));
+        self.pending = Some(rx);
     }
 
     pub fn retry(&mut self) {
-        if let Some(p) = self.player.take() {
-            release(p);
-        }
         self.probe = None;
         self.start();
     }
 
     /// Suelta el reproductor (al cerrar o cambiar de canal).
-    pub fn stop(mut self) {
+    pub fn stop(self) {
+        // Lo hace `Drop`.
+    }
+
+    /// Suelta el reproductor actual y el que se haya pedido.
+    fn discard(&mut self) {
+        self.cancelled.store(true, Ordering::Relaxed);
         if let Some(p) = self.player.take() {
             release(p);
+        }
+        // Un reproductor pedido puede estar ya creado y esperando en el
+        // canal: se suelta también en el hilo de VLC, que ya ha terminado de
+        // crearlo porque los trabajos van en orden.
+        if let Some(rx) = self.pending.take() {
+            let _ = vlc_thread().send(Box::new(move || drop(rx)));
         }
     }
 
@@ -187,6 +234,26 @@ impl Session {
                 checking: false,
             };
             self.probe = None;
+        }
+        if let Some(rx) = &self.pending {
+            match rx.try_recv() {
+                Ok(Ok(player)) => {
+                    self.player = Some(player);
+                    // La espera por la conexión cuenta desde aquí: antes
+                    // pudo tocar esperar a que se soltara el canal anterior.
+                    self.started = Instant::now();
+                    self.pending = None;
+                }
+                Ok(Err(message)) => {
+                    self.phase = Phase::Failed {
+                        message,
+                        checking: false,
+                    };
+                    self.pending = None;
+                }
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => self.pending = None,
+            }
         }
         let Some(player) = &self.player else {
             return;
@@ -327,5 +394,11 @@ impl Session {
         if let Some(player) = &self.player {
             player.set_volume(volume, muted);
         }
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.discard();
     }
 }
