@@ -1,0 +1,779 @@
+//! Órdenes que la interfaz web invoca (`invoke(...)` en TypeScript).
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+
+use serde::{Deserialize, Serialize};
+use tauri::State;
+use tauri::ipc::{InvokeResponseBody, Response};
+
+use crate::dev::DevOptions;
+use crate::library::{self, AccountDto, ItemDto, LibraryDto};
+use crate::model::{Item, Kind, Library};
+use crate::playback::{Media, Session};
+use crate::player::{self, Detected, PlayerChoice};
+use crate::settings::{Settings, Source, SourceKind};
+use crate::video::{Rect, VideoHost};
+use crate::xtream::{self, Season};
+use crate::{net, tr, vlc};
+
+pub struct AppState {
+    pub settings: Mutex<Settings>,
+    pub dev: DevOptions,
+    /// Biblioteca cargada (para encontrar la URL de lo que se reproduce).
+    pub library: Mutex<Option<(String, Arc<Library>)>>,
+    /// Temporadas ya pedidas, por id de serie.
+    pub series: Mutex<HashMap<String, Vec<Season>>>,
+    pub session: Mutex<Option<Session>>,
+    pub video: OnceLock<VideoHost>,
+    pub detected: Mutex<Detected>,
+}
+
+pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl AppState {
+    pub fn new(mut settings: Settings, dev: DevOptions) -> Self {
+        if let Some(demo) = &dev.demo {
+            // Modo demo: configuración temporal, nunca se guarda.
+            settings = Settings {
+                sources: vec![Source {
+                    id: "demo".into(),
+                    name: if crate::i18n::english() {
+                        "Demo list".into()
+                    } else {
+                        "Lista de demostración".into()
+                    },
+                    // Un enlace get.php con usuario y contraseña se abre como
+                    // cuenta Xtream; cualquier otra cosa, como lista M3U.
+                    kind: match crate::xtream::parse_get_php_link(demo) {
+                        Some((server, username, password)) if demo.contains("get.php") => {
+                            SourceKind::Xtream {
+                                server,
+                                username,
+                                password,
+                                output: "m3u8".into(),
+                            }
+                        }
+                        _ => SourceKind::M3u {
+                            location: demo.clone(),
+                        },
+                    },
+                }],
+                active: Some("demo".into()),
+                ..Default::default()
+            };
+        }
+        if dev.play.is_some() {
+            // Las pruebas automáticas no deben sonar por los altavoces.
+            settings.muted = true;
+        }
+        if dev.view.as_deref() == Some("welcome") {
+            settings.sources.clear();
+            settings.active = None;
+        }
+        Self {
+            settings: Mutex::new(settings),
+            dev,
+            library: Mutex::new(None),
+            series: Mutex::new(HashMap::new()),
+            session: Mutex::new(None),
+            video: OnceLock::new(),
+            detected: Mutex::new(Detected::scan()),
+        }
+    }
+
+    /// Guarda la configuración (salvo en modo de desarrollo).
+    fn persist(&self, s: &Settings) {
+        if !self.dev.active() {
+            let _ = s.save();
+        }
+    }
+
+    fn item(&self, id: &str) -> Result<Item, String> {
+        lock(&self.library)
+            .as_ref()
+            .and_then(|(_, lib)| lib.items.iter().find(|i| i.id == id).cloned())
+            .ok_or_else(|| {
+                tr!(
+                    "Este elemento ya no está en la lista. Recárgala.",
+                    "This item is no longer in the list. Reload it."
+                )
+            })
+    }
+
+    fn active_creds(&self) -> Result<xtream::Creds, String> {
+        lock(&self.settings)
+            .active_source()
+            .and_then(library::creds)
+            .ok_or_else(|| {
+                tr!(
+                    "Solo las cuentas Xtream tienen esta información.",
+                    "Only Xtream accounts have this information."
+                )
+            })
+    }
+
+    fn user_agent(&self) -> String {
+        lock(&self.settings).user_agent.clone()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Arranque y ajustes
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceDto {
+    id: String,
+    name: String,
+    kind: &'static str,
+    location: String,
+    server: String,
+    username: String,
+    password: String,
+    output: String,
+}
+
+impl From<&Source> for SourceDto {
+    fn from(s: &Source) -> Self {
+        let mut dto = SourceDto {
+            id: s.id.clone(),
+            name: s.name.clone(),
+            kind: "m3u",
+            location: String::new(),
+            server: String::new(),
+            username: String::new(),
+            password: String::new(),
+            output: "ts".into(),
+        };
+        match &s.kind {
+            SourceKind::M3u { location } => dto.location = location.clone(),
+            SourceKind::Xtream {
+                server,
+                username,
+                password,
+                output,
+            } => {
+                dto.kind = "xtream";
+                dto.server = server.clone();
+                dto.username = username.clone();
+                dto.password = password.clone();
+                dto.output = output.clone();
+            }
+        }
+        dto
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectedDto {
+    mpv: Option<String>,
+    vlc: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineDto {
+    ok: bool,
+    version: Option<String>,
+    error: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InitDto {
+    version: &'static str,
+    lang: String,
+    sources: Vec<SourceDto>,
+    active: Option<String>,
+    player: PlayerChoice,
+    player_path: String,
+    user_agent: String,
+    default_user_agent: &'static str,
+    show_logos: bool,
+    volume: u8,
+    muted: bool,
+    detected: DetectedDto,
+    engine: EngineDto,
+    dev: DevOptions,
+}
+
+fn detected_dto(d: &Detected) -> DetectedDto {
+    DetectedDto {
+        mpv: d.mpv.as_ref().map(|p| p.display().to_string()),
+        vlc: d.vlc.as_ref().map(|p| p.display().to_string()),
+    }
+}
+
+fn engine_dto(d: &Detected) -> EngineDto {
+    match vlc::engine(d.vlc.as_deref()) {
+        Ok(e) => EngineDto {
+            ok: true,
+            version: Some(e.version.clone()),
+            error: None,
+        },
+        Err(e) => EngineDto {
+            ok: false,
+            version: None,
+            error: Some(e.to_owned()),
+        },
+    }
+}
+
+#[tauri::command]
+pub async fn init(state: State<'_, AppState>) -> Result<InitDto, String> {
+    let detected = lock(&state.detected).clone();
+    let engine = engine_dto(&detected);
+    let s = lock(&state.settings);
+    Ok(InitDto {
+        version: env!("CARGO_PKG_VERSION"),
+        lang: s.lang.clone(),
+        sources: s.sources.iter().map(SourceDto::from).collect(),
+        active: s.active.clone(),
+        player: s.player,
+        player_path: s.player_path.clone(),
+        user_agent: s.user_agent.clone(),
+        default_user_agent: net::DEFAULT_USER_AGENT,
+        show_logos: s.show_logos,
+        volume: s.volume,
+        muted: s.muted,
+        detected: detected_dto(&detected),
+        engine,
+        dev: state.dev.clone(),
+    })
+}
+
+/// `lang` es lo elegido (`auto`, `es`, `en`); `resolved`, el idioma que se
+/// usa de verdad (con `auto`, el de Windows).
+#[tauri::command]
+pub fn set_lang(state: State<'_, AppState>, lang: String, resolved: String) {
+    crate::i18n::set_english(resolved == "en");
+    let mut s = lock(&state.settings);
+    if s.lang != lang && matches!(lang.as_str(), "auto" | "es" | "en") {
+        s.lang = lang;
+        state.persist(&s);
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsPatch {
+    player: Option<PlayerChoice>,
+    player_path: Option<String>,
+    user_agent: Option<String>,
+    show_logos: Option<bool>,
+}
+
+#[tauri::command]
+pub fn update_settings(state: State<'_, AppState>, patch: SettingsPatch) {
+    let mut s = lock(&state.settings);
+    if let Some(v) = patch.player {
+        s.player = v;
+    }
+    if let Some(v) = patch.player_path {
+        s.player_path = v;
+    }
+    if let Some(v) = patch.user_agent {
+        s.user_agent = if v.trim().is_empty() {
+            net::DEFAULT_USER_AGENT.to_owned()
+        } else {
+            v.trim().to_owned()
+        };
+    }
+    if let Some(v) = patch.show_logos {
+        s.show_logos = v;
+    }
+    state.persist(&s);
+}
+
+#[tauri::command]
+pub fn detect_players(state: State<'_, AppState>) -> DetectedDto {
+    let d = Detected::scan();
+    let dto = detected_dto(&d);
+    *lock(&state.detected) = d;
+    dto
+}
+
+// ---------------------------------------------------------------------------
+// Fuentes
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceForm {
+    editing: Option<String>,
+    name: String,
+    xtream: bool,
+    location: String,
+    server: String,
+    username: String,
+    password: String,
+    m3u8: bool,
+}
+
+fn default_name(kind: &SourceKind) -> String {
+    match kind {
+        SourceKind::Xtream { server, .. } => {
+            server.split("://").nth(1).unwrap_or(server).to_owned()
+        }
+        SourceKind::M3u { location } => {
+            let loc = location.trim_end_matches('/');
+            if loc.contains("://") {
+                loc.split("://")
+                    .nth(1)
+                    .and_then(|r| r.split('/').next())
+                    .unwrap_or(loc)
+                    .to_owned()
+            } else {
+                std::path::Path::new(loc)
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| tr!("Lista M3U", "M3U playlist"))
+            }
+        }
+    }
+}
+
+fn new_id() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    format!("src-{nanos:x}")
+}
+
+#[tauri::command]
+pub fn save_source(state: State<'_, AppState>, form: SourceForm) -> Result<SourceDto, String> {
+    let kind = if form.xtream {
+        if form.server.trim().is_empty()
+            || form.username.trim().is_empty()
+            || form.password.trim().is_empty()
+        {
+            return Err(tr!(
+                "Rellena el servidor, el usuario y la contraseña.",
+                "Fill in the server, username and password."
+            ));
+        }
+        SourceKind::Xtream {
+            server: xtream::normalize_server(&form.server),
+            username: form.username.trim().to_owned(),
+            password: form.password.trim().to_owned(),
+            output: if form.m3u8 { "m3u8" } else { "ts" }.to_owned(),
+        }
+    } else {
+        if form.location.trim().is_empty() {
+            return Err(tr!(
+                "Indica el enlace o el archivo de la lista.",
+                "Enter the playlist link or choose its file."
+            ));
+        }
+        SourceKind::M3u {
+            location: form.location.trim().to_owned(),
+        }
+    };
+    let name = if form.name.trim().is_empty() {
+        default_name(&kind)
+    } else {
+        form.name.trim().to_owned()
+    };
+
+    let mut s = lock(&state.settings);
+    let source = match form
+        .editing
+        .and_then(|id| s.sources.iter().position(|x| x.id == id))
+    {
+        Some(i) => {
+            s.sources[i].name = name;
+            s.sources[i].kind = kind;
+            s.sources[i].clone()
+        }
+        None => {
+            let src = Source {
+                id: new_id(),
+                name,
+                kind,
+            };
+            s.sources.push(src.clone());
+            src
+        }
+    };
+    s.active = Some(source.id.clone());
+    state.persist(&s);
+    Ok(SourceDto::from(&source))
+}
+
+/// Si se pega el enlace `get.php?username=...&password=...` completo, se
+/// sacan de él el servidor, el usuario y la contraseña.
+#[tauri::command]
+pub fn parse_xtream_link(link: String) -> Option<(String, String, String)> {
+    xtream::parse_get_php_link(&link)
+}
+
+#[tauri::command]
+pub fn delete_source(state: State<'_, AppState>, id: String) -> Option<String> {
+    let mut s = lock(&state.settings);
+    s.sources.retain(|x| x.id != id);
+    s.favorites.remove(&id);
+    if s.active.as_deref() == Some(id.as_str()) {
+        s.active = s.sources.first().map(|x| x.id.clone());
+    }
+    state.persist(&s);
+    s.active.clone()
+}
+
+#[tauri::command]
+pub fn set_active_source(state: State<'_, AppState>, id: String) {
+    let mut s = lock(&state.settings);
+    if s.sources.iter().any(|x| x.id == id) {
+        s.active = Some(id);
+        state.persist(&s);
+    }
+}
+
+#[tauri::command]
+pub async fn pick_m3u_file() -> Option<String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        rfd::FileDialog::new()
+            .add_filter("M3U", &["m3u", "m3u8", "txt"])
+            .pick_file()
+            .map(|p| p.display().to_string())
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+// ---------------------------------------------------------------------------
+// Biblioteca
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn load_library(
+    state: State<'_, AppState>,
+    source_id: String,
+) -> Result<Response, String> {
+    let (src, ua) = {
+        let s = lock(&state.settings);
+        let src = s
+            .sources
+            .iter()
+            .find(|x| x.id == source_id)
+            .cloned()
+            .ok_or_else(|| tr!("Esa lista ya no existe.", "That list no longer exists."))?;
+        (src, s.user_agent.clone())
+    };
+    let loaded = tauri::async_runtime::spawn_blocking(move || {
+        library::guarded(|| library::load_source(&src, &ua))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    let lib = Arc::new(loaded.library);
+    *lock(&state.library) = Some((source_id.clone(), Arc::clone(&lib)));
+    lock(&state.series).clear();
+    let favorites = lock(&state.settings)
+        .favorites
+        .get(&source_id)
+        .map(|f| f.iter().cloned().collect())
+        .unwrap_or_default();
+
+    let dto = LibraryDto {
+        source_id,
+        items: lib.items.iter().map(ItemDto::from).collect(),
+        groups: &lib.groups,
+        account: loaded.account.map(|a| AccountDto {
+            status: a.status,
+            expires: a.expires,
+            active_cons: a.active_cons,
+            max_connections: a.max_connections,
+        }),
+        warnings: loaded.warnings,
+        favorites,
+    };
+    // Las listas grandes ocupan varios MB: se serializan una sola vez.
+    let json = serde_json::to_string(&dto).map_err(|e| e.to_string())?;
+    Ok(Response::new(InvokeResponseBody::Json(json)))
+}
+
+#[tauri::command]
+pub fn toggle_favorite(state: State<'_, AppState>, item_id: String) -> bool {
+    let mut s = lock(&state.settings);
+    let Some(active) = s.active.clone() else {
+        return false;
+    };
+    let favs = s.favorites.entry(active).or_default();
+    let now = if favs.remove(&item_id) {
+        false
+    } else {
+        favs.insert(item_id);
+        true
+    };
+    state.persist(&s);
+    now
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EpisodeDto {
+    title: Option<String>,
+    num: String,
+    plot: Option<String>,
+    image: Option<String>,
+    duration: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeasonDto {
+    number: String,
+    episodes: Vec<EpisodeDto>,
+}
+
+#[tauri::command]
+pub async fn series_info(
+    state: State<'_, AppState>,
+    item_id: String,
+) -> Result<Vec<SeasonDto>, String> {
+    let item = state.item(&item_id)?;
+    let creds = state.active_creds()?;
+    let series_id = item.xtream_id.clone().unwrap_or_default();
+    let ua = state.user_agent();
+    let seasons = tauri::async_runtime::spawn_blocking(move || {
+        library::guarded(|| xtream::series_info(&net::agent(&ua), &creds, &series_id))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let dto = seasons
+        .iter()
+        .map(|s| SeasonDto {
+            number: s.number.clone(),
+            episodes: s
+                .episodes
+                .iter()
+                .map(|e| EpisodeDto {
+                    title: e.title.clone(),
+                    num: e.num.clone(),
+                    plot: e.plot.clone(),
+                    image: e.image.clone(),
+                    duration: e.duration.clone(),
+                })
+                .collect(),
+        })
+        .collect();
+    lock(&state.series).insert(item_id, seasons);
+    Ok(dto)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VodInfoDto {
+    plot: Option<String>,
+    cast: Option<String>,
+    director: Option<String>,
+    genre: Option<String>,
+    year: Option<String>,
+    rating: Option<String>,
+    duration: Option<String>,
+    backdrop: Option<String>,
+}
+
+#[tauri::command]
+pub async fn vod_info(state: State<'_, AppState>, item_id: String) -> Result<VodInfoDto, String> {
+    let item = state.item(&item_id)?;
+    let creds = state.active_creds()?;
+    let vod_id = item.xtream_id.clone().unwrap_or_default();
+    let ua = state.user_agent();
+    let v = tauri::async_runtime::spawn_blocking(move || {
+        library::guarded(|| xtream::vod_info(&net::agent(&ua), &creds, &vod_id))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(VodInfoDto {
+        plot: v.plot,
+        cast: v.cast,
+        director: v.director,
+        genre: v.genre,
+        year: v.year,
+        rating: v.rating,
+        duration: v.duration,
+        backdrop: v.backdrop,
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EpgDto {
+    start: String,
+    end: String,
+    start_ts: Option<i64>,
+    end_ts: Option<i64>,
+    title: String,
+    description: String,
+}
+
+#[tauri::command]
+pub async fn short_epg(state: State<'_, AppState>, item_id: String) -> Result<Vec<EpgDto>, String> {
+    let item = state.item(&item_id)?;
+    let creds = state.active_creds()?;
+    let stream_id = item.xtream_id.clone().unwrap_or_default();
+    let ua = state.user_agent();
+    let list = tauri::async_runtime::spawn_blocking(move || {
+        library::guarded(|| xtream::short_epg(&net::agent(&ua), &creds, &stream_id))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(list
+        .into_iter()
+        .map(|e| EpgDto {
+            start: e.start,
+            end: e.end,
+            start_ts: e.start_ts,
+            end_ts: e.end_ts,
+            title: e.title,
+            description: e.description,
+        })
+        .collect())
+}
+
+// ---------------------------------------------------------------------------
+// Reproductor
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayRequest {
+    item_id: String,
+    season: Option<usize>,
+    episode: Option<usize>,
+    title: String,
+    subtitle: String,
+}
+
+/// URL y cabeceras de lo que se pide (un elemento o un episodio).
+fn resolve(state: &AppState, req: &PlayRequest) -> Result<Media, String> {
+    let item = state.item(&req.item_id)?;
+    let url = match (req.season, req.episode) {
+        (Some(s), Some(e)) => lock(&state.series)
+            .get(&req.item_id)
+            .and_then(|seasons| seasons.get(s))
+            .and_then(|season| season.episodes.get(e))
+            .map(|ep| ep.url.clone()),
+        _ => item.url.clone(),
+    }
+    .ok_or_else(|| {
+        tr!(
+            "No hay enlace para reproducir esto.",
+            "There's no link to play this."
+        )
+    })?;
+    // El título lleva el episodio («Serie  T1:E3»), para el reproductor externo.
+    let title = if item.kind == Kind::Live || req.subtitle.trim().is_empty() {
+        req.title.clone()
+    } else {
+        format!("{}  {}", req.title, req.subtitle)
+    };
+    Ok(Media {
+        title,
+        live: item.kind == Kind::Live,
+        item_id: Some(item.id.clone()),
+        url,
+        headers: item.headers.clone(),
+    })
+}
+
+#[tauri::command]
+pub fn player_open(state: State<'_, AppState>, req: PlayRequest) -> Result<(), String> {
+    let media = resolve(&state, &req)?;
+    let detected = lock(&state.detected).clone();
+    let engine = vlc::engine(detected.vlc.as_deref()).map_err(str::to_owned)?;
+    let hwnd = state
+        .video
+        .get()
+        .map_or(std::ptr::null_mut(), VideoHost::handle);
+    let ua = state.user_agent();
+    let mut session = lock(&state.session);
+    if let Some(old) = session.take() {
+        old.stop();
+    }
+    *session = Some(Session::new(engine, media, &ua, hwnd));
+    Ok(())
+}
+
+/// Dónde se ve el vídeo, en píxeles físicos dentro de la página; `None` lo
+/// oculta (por ejemplo, mientras hay un diálogo encima).
+#[tauri::command]
+pub fn player_rect(state: State<'_, AppState>, rect: Option<Rect>) {
+    if let Some(video) = state.video.get() {
+        video.place(rect);
+    }
+}
+
+#[tauri::command]
+pub fn player_pause(state: State<'_, AppState>, paused: bool) {
+    if let Some(s) = lock(&state.session).as_mut() {
+        s.set_pause(paused);
+    }
+}
+
+#[tauri::command]
+pub fn player_seek(state: State<'_, AppState>, ms: i64, relative: bool) {
+    if let Some(s) = lock(&state.session).as_mut() {
+        if relative {
+            s.seek_by(ms);
+        } else {
+            s.seek_to(ms);
+        }
+    }
+}
+
+#[tauri::command]
+pub fn player_volume(state: State<'_, AppState>, volume: u8, muted: bool) {
+    let volume = volume.min(100);
+    {
+        let mut s = lock(&state.settings);
+        s.volume = volume;
+        s.muted = muted;
+        state.persist(&s);
+    }
+    if let Some(s) = lock(&state.session).as_ref() {
+        s.apply_audio(volume, muted);
+    }
+}
+
+#[tauri::command]
+pub fn player_close(state: State<'_, AppState>) {
+    if let Some(video) = state.video.get() {
+        video.place(None);
+    }
+    if let Some(s) = lock(&state.session).take() {
+        s.stop();
+    }
+}
+
+#[tauri::command]
+pub fn player_retry(state: State<'_, AppState>) {
+    if let Some(s) = lock(&state.session).as_mut() {
+        s.retry();
+    }
+}
+
+/// Abre en mpv, VLC u otro programa. Devuelve el nombre del programa.
+#[tauri::command]
+pub fn play_external(state: State<'_, AppState>, req: PlayRequest) -> Result<String, String> {
+    let media = resolve(&state, &req)?;
+    let (choice, path) = {
+        let s = lock(&state.settings);
+        // Con «Auto» (integrado), fuera se usa mpv o VLC, el que haya.
+        (s.player, s.player_path.clone())
+    };
+    let detected = lock(&state.detected).clone();
+    let mut headers = media.headers.clone();
+    if headers.user_agent.is_none() {
+        headers.user_agent = Some(state.user_agent());
+    }
+    player::play(choice, &path, &detected, &media.url, &media.title, &headers)
+}

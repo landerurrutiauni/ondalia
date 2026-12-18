@@ -1,7 +1,7 @@
 name: Release
 
-# Al subir una etiqueta vX.Y.Z se compila el ejecutable de Windows y se
-# publica como versión de GitHub con el .exe adjunto.
+# Al subir una etiqueta vX.Y.Z se compila el ejecutable de Windows de
+# Nova IPTV y se publica como versión de GitHub con el .exe adjunto.
 on:
   push:
     tags: ["v*"]
@@ -14,20 +14,34 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Dependencias de la interfaz
+        run: npm ci
 
       - name: Tests
+        working-directory: src-tauri
         run: cargo test --locked
 
+      # Compila la interfaz y la mete dentro del ejecutable.
       - name: Compilar
-        run: cargo build --release --locked
+        run: npx tauri build --no-bundle
 
+      # Siempre con el mismo nombre, para que el enlace
+      # releases/latest/download/Nova-IPTV-windows-x64.exe del README
+      # descargue siempre la última versión.
       - name: Preparar el ejecutable
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item target/release/iptv-rs.exe "dist/iptv-rs-${{ github.ref_name }}-windows-x64.exe"
+          Copy-Item src-tauri/target/release/nova-iptv.exe "dist/Nova-IPTV-windows-x64.exe"
 
       - name: Publicar la versión
         uses: softprops/action-gh-release@v2

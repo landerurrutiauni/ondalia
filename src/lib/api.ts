@@ -1,0 +1,194 @@
+// Órdenes al backend de Rust (src-tauri/src/commands.rs) y sus tipos.
+
+import { invoke } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+
+export type Kind = 'live' | 'movie' | 'series';
+export type PlayerChoice = 'Auto' | 'Mpv' | 'Vlc' | 'Custom';
+
+export interface Item {
+  id: string;
+  name: string;
+  group: string;
+  kind: Kind;
+  num: number;
+  logo?: string;
+  plot?: string;
+  rating?: string;
+  year?: string;
+  genre?: string;
+  backdrop?: string;
+  /** Canal con guía de programación. */
+  epg?: boolean;
+  /** Serie con temporadas que hay que pedir. */
+  episodes?: boolean;
+}
+
+export interface Account {
+  status: string;
+  expires: string | null;
+  activeCons: string;
+  maxConnections: string;
+}
+
+export interface LibraryData {
+  sourceId: string;
+  items: Item[];
+  groups: [[string, number][], [string, number][], [string, number][]];
+  account: Account | null;
+  warnings: string[];
+  favorites: string[];
+}
+
+export interface Source {
+  id: string;
+  name: string;
+  kind: 'm3u' | 'xtream';
+  location: string;
+  server: string;
+  username: string;
+  password: string;
+  output: string;
+}
+
+export interface DevOptions {
+  demo: string | null;
+  view: string | null;
+  play: string | null;
+  seek: number | null;
+  lang: string | null;
+}
+
+export interface InitData {
+  version: string;
+  lang: string;
+  sources: Source[];
+  active: string | null;
+  player: PlayerChoice;
+  playerPath: string;
+  userAgent: string;
+  defaultUserAgent: string;
+  showLogos: boolean;
+  volume: number;
+  muted: boolean;
+  detected: { mpv: string | null; vlc: string | null };
+  engine: { ok: boolean; version: string | null; error: string | null };
+  dev: DevOptions;
+}
+
+export interface Episode {
+  title: string | null;
+  num: string;
+  plot: string | null;
+  image: string | null;
+  duration: string | null;
+}
+
+export interface Season {
+  number: string;
+  episodes: Episode[];
+}
+
+export interface VodInfo {
+  plot: string | null;
+  cast: string | null;
+  director: string | null;
+  genre: string | null;
+  year: string | null;
+  rating: string | null;
+  duration: string | null;
+  backdrop: string | null;
+}
+
+export interface EpgEntry {
+  start: string;
+  end: string;
+  startTs: number | null;
+  endTs: number | null;
+  title: string;
+  description: string;
+}
+
+export interface PlayerStatus {
+  phase: 'connecting' | 'playing' | 'ended' | 'failed';
+  message: string | null;
+  checking: boolean;
+  time: number;
+  length: number;
+  seekable: boolean;
+  paused: boolean;
+  buffering: boolean;
+  itemId: string | null;
+}
+
+export interface SourceForm {
+  editing: string | null;
+  name: string;
+  xtream: boolean;
+  location: string;
+  server: string;
+  username: string;
+  password: string;
+  m3u8: boolean;
+}
+
+export interface PlayRequest {
+  itemId: string;
+  season?: number;
+  episode?: number;
+  title: string;
+  subtitle: string;
+}
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Los errores del backend llegan como texto ya traducido. */
+export function errorText(e: unknown): string {
+  if (typeof e === 'string') return e;
+  if (e instanceof Error) return e.message;
+  return String(e);
+}
+
+export const api = {
+  init: () => invoke<InitData>('init'),
+  setLang: (lang: string, resolved: string) => invoke<void>('set_lang', { lang, resolved }),
+  updateSettings: (patch: {
+    player?: PlayerChoice;
+    playerPath?: string;
+    userAgent?: string;
+    showLogos?: boolean;
+  }) => invoke<void>('update_settings', { patch }),
+  detectPlayers: () => invoke<{ mpv: string | null; vlc: string | null }>('detect_players'),
+
+  saveSource: (form: SourceForm) => invoke<Source>('save_source', { form }),
+  parseXtreamLink: (link: string) =>
+    invoke<[string, string, string] | null>('parse_xtream_link', { link }),
+  deleteSource: (id: string) => invoke<string | null>('delete_source', { id }),
+  setActiveSource: (id: string) => invoke<void>('set_active_source', { id }),
+  pickM3uFile: () => invoke<string | null>('pick_m3u_file'),
+
+  loadLibrary: (sourceId: string) => invoke<LibraryData>('load_library', { sourceId }),
+  toggleFavorite: (itemId: string) => invoke<boolean>('toggle_favorite', { itemId }),
+  seriesInfo: (itemId: string) => invoke<Season[]>('series_info', { itemId }),
+  vodInfo: (itemId: string) => invoke<VodInfo>('vod_info', { itemId }),
+  shortEpg: (itemId: string) => invoke<EpgEntry[]>('short_epg', { itemId }),
+
+  playerOpen: (req: PlayRequest) => invoke<void>('player_open', { req }),
+  playerRect: (rect: Rect | null) => invoke<void>('player_rect', { rect }),
+  playerPause: (paused: boolean) => invoke<void>('player_pause', { paused }),
+  playerSeek: (ms: number, relative: boolean) => invoke<void>('player_seek', { ms, relative }),
+  playerVolume: (volume: number, muted: boolean) =>
+    invoke<void>('player_volume', { volume, muted }),
+  playerClose: () => invoke<void>('player_close'),
+  playerRetry: () => invoke<void>('player_retry'),
+  playExternal: (req: PlayRequest) => invoke<string>('play_external', { req }),
+};
+
+export function onPlayerStatus(cb: (s: PlayerStatus) => void): Promise<UnlistenFn> {
+  return listen<PlayerStatus>('player', (e) => cb(e.payload));
+}

@@ -1,7 +1,11 @@
 /target
+/src-tauri/target
+/src-tauri/gen/schemas
+/node_modules
 **/*.rs.bk
 *.pdb
 .DS_Store
 .vscode/
 .idea/
 /dist
+/build

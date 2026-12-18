@@ -1,134 +1,221 @@
-# iptv-rs
+<p align="center">
+  <img src="docs/logo.png" width="112" alt="Logo de Nova IPTV">
+</p>
 
-Reproductor IPTV de escritorio escrito en Rust, con interfaz nativa ([egui](https://github.com/emilk/egui)) y soporte para **listas M3U/M3U8** y **cuentas Xtream Codes**.
+<h1 align="center">Nova IPTV</h1>
 
-![Captura en tema oscuro](docs/captura-dark.png)
+<p align="center">
+  Tus canales, películas y series en una app de escritorio para Windows.<br>
+  Funciona con listas <b>M3U</b> y cuentas <b>Xtream Codes</b>. En español y en inglés.
+</p>
 
-| Películas y series | Tema claro |
-| --- | --- |
-| ![Cuadrícula de pósters](docs/captura-peliculas.png) | ![Captura en tema claro](docs/captura-light.png) |
+<p align="center">
+  <a href="../../releases/latest/download/Nova-IPTV-windows-x64.exe"><b>Descargar Nova IPTV para Windows</b></a>
+  &nbsp;·&nbsp;
+  <a href="../../releases">Todas las versiones</a>
+  &nbsp;·&nbsp;
+  <a href="#english">English</a>
+</p>
 
-## Funciones
+![Pantalla de inicio de Nova IPTV](docs/captura-inicio.jpg)
 
-- **Fuentes M3U**: por URL o archivo local. Lee los atributos `tvg-id`, `tvg-name`, `tvg-logo` y `group-title`, además de `#EXTGRP`, `#EXTVLCOPT` (User-Agent y Referer) y las cabeceras estilo Kodi (`url|User-Agent=...`).
-- **Xtream Codes**: inicio de sesión, TV en directo, películas y series, con sus categorías, episodios por temporada y guía corta (EPG). Muestra el programa actual y una barra de progreso.
-- Varias fuentes guardadas, para cambiar de una a otra al momento.
-- Búsqueda instantánea sin distinguir tildes ni mayúsculas ("espana" encuentra "España"), con `Ctrl+F`.
-- Favoritos por fuente.
-- Logos de los canales con carga diferida y caché limitada. Si un canal no tiene logo, se muestran sus iniciales.
-- Lista de canales numerada y cuadrícula de pósters para películas y series.
-- Navegación con teclado: `↑`/`↓` para moverse (y `←`/`→` en la cuadrícula), `Enter` para reproducir y `Esc` para borrar la búsqueda.
-- Tema oscuro y tema claro. El sistema visual está descrito en [`docs/DESIGN.md`](docs/DESIGN.md).
-- Las listas grandes (decenas de miles de canales) se manejan con fluidez: la lista solo dibuja las filas visibles.
+> Nova IPTV no incluye canales ni contenido. Necesitas una lista o una cuenta de tu proveedor de IPTV. Las capturas usan un catálogo inventado para la demostración.
 
-### Reproductor integrado
+## Empezar
 
-Los canales y las películas se ven dentro de la propia ventana, con el motor de VLC 3 (64 bits). Hay tres tamaños:
+### 1. Instala VLC
 
-- **En el panel**: el canal se ve en la pantalla de la derecha mientras sigues navegando por la lista.
-- **En grande**: ocupa la ventana. Es el tamaño con el que se abren las películas y los episodios.
-- **Pantalla completa**: con `F` o doble clic sobre el vídeo.
+Nova IPTV reproduce el vídeo con el motor de [VLC](https://www.videolan.org/vlc/). Instálalo una vez, en su versión de **64 bits** (la que ofrece la web por defecto), y ya está: no hace falta abrirlo nunca.
 
-| Tecla | Acción |
-| --- | --- |
-| `Espacio` | Pausa / reanudar |
-| `F` | Pantalla completa |
-| `M` | Silenciar |
-| `Esc` | Salir de pantalla completa o volver al panel |
-| `↑` / `↓` (en grande) | Canal anterior / siguiente; en películas, volumen |
-| `←` / `→` (en grande) | Retroceder / avanzar 10 s en películas |
+### 2. Descarga Nova IPTV y ábrela
 
-Si un canal no se puede ver, la app lo dice en el propio reproductor y comprueba el enlace para explicar el motivo: servidor caído, usuario o contraseña rechazados, enlace que no existe, suscripción caducada… Desde ahí se puede reintentar o abrirlo en mpv o VLC.
+Descarga [`Nova-IPTV-windows-x64.exe`](../../releases/latest/download/Nova-IPTV-windows-x64.exe) y haz doble clic. No se instala: es un único archivo que puedes guardar donde quieras, por ejemplo en el escritorio.
 
-La app usa el VLC instalado. También vale una carpeta `vlc` con VLC portátil junto al ejecutable. Si no hay VLC, o si en Ajustes eliges mpv o VLC, los canales se abren en una ventana aparte.
+La primera vez, Windows puede mostrar el aviso **«Windows protegió su PC»**. Sale con los programas que no tienen una firma digital de pago, como este. Pulsa **Más información** y después **Ejecutar de todas formas**. No vuelve a salir.
 
-## Descargar
+### 3. Añade tu lista
 
-En [Releases](../../releases) está el ejecutable de Windows (`iptv-rs-vX.Y.Z-windows-x64.exe`). No necesita instalación: se descarga y se abre. Para reproducir hace falta tener [VLC](https://www.videolan.org/vlc/) de 64 bits (para el reproductor integrado) o [mpv](https://mpv.io).
+![Pantalla de bienvenida](docs/captura-bienvenida.jpg)
 
-## Compilar
+- **Lista M3U**: pega el enlace que te ha dado tu proveedor, o elige el archivo `.m3u` si lo tienes descargado.
+- **Cuenta Xtream Codes**: escribe el servidor, el usuario y la contraseña. Si tu proveedor te dio un enlace que contiene `get.php?username=...&password=...`, pégalo entero en «Servidor» y el usuario y la contraseña se rellenan solos.
 
-Requisitos:
+En unos segundos aparecen tus canales, películas y series.
+
+## Qué puedes hacer
+
+### Explorar como en una plataforma
+
+Arriba tienes **Inicio**, **TV en directo**, **Películas**, **Series** y **Mi lista**. Cada categoría de tu lista es una fila que puedes recorrer con las flechas. Pulsa sobre una portada para ver su ficha, o el botón **+** para guardarla en **Mi lista**.
+
+![Filas de películas y canales](docs/captura-catalogo.jpg)
+
+### Ver la tele
+
+En **TV en directo**, un clic en un canal lo pone en el panel de la derecha, con lo que están echando ahora y lo siguiente (si tu proveedor da la guía). Doble clic, o **Ver en grande**, lo abre a toda ventana. Con las flechas te mueves por la lista e **Intro** lo abre.
+
+![TV en directo con la guía de programación](docs/captura-tv.jpg)
+
+### Series por temporadas
+
+La ficha de una serie muestra sus temporadas y episodios. Al acabar un episodio, el reproductor te ofrece el siguiente.
+
+![Ficha de una serie con sus episodios](docs/captura-ficha.jpg)
+
+### Buscar
+
+Pulsa la lupa o la tecla `/` y escribe. No hace falta poner tildes: «espana» encuentra «España».
+
+### El reproductor
+
+El vídeo se ve dentro de la app. Si un canal no funciona, te lo dice ahí mismo (caído, enlace inexistente, suscripción caducada…) y te deja **reintentar** o abrirlo en otro reproductor.
+
+![Reproductor de Nova IPTV viendo una película](docs/captura-reproductor.jpg)
+
+| Con el ratón | Con el teclado | Qué hace |
+| --- | --- | --- |
+| Clic en el vídeo | `Espacio` o `K` | Pausa o reanuda |
+| Doble clic en el vídeo | `F` | Pantalla completa |
+| Botones ↺10 y ↻10 | `←` / `→` | Retrocede o avanza 10 segundos (películas y series) |
+| — | `↑` / `↓` | Sube o baja el volumen |
+| Botón del altavoz | `M` | Silencia |
+| Botones de canal (en directo) | `RePág` / `AvPág` | Canal anterior o siguiente |
+| Flecha de arriba a la izquierda | `Esc` | Sale de pantalla completa, o vuelve atrás |
+
+### Español o inglés
+
+La app se abre en el idioma de tu Windows. Puedes cambiarlo cuando quieras en **Ajustes → Idioma** (menú de tu lista, arriba a la derecha).
+
+## Si algo no funciona
+
+**Un canal no se ve.** El reproductor te dice por qué. Prueba con **Reintentar**. Si es una cuenta Xtream y no se ve ningún canal en directo, abre el menú de tu lista → **Editar esta lista** y cambia el formato del vídeo a **HLS** (o al revés).
+
+**La lista no carga.** El mensaje explica qué ha pasado. Si el enlace funciona en otros dispositivos pero aquí no, cambia en **Ajustes → Conexión** el nombre con el que se presenta la app (User-Agent): algunos proveedores solo aceptan ciertos programas.
+
+**Dice que no encuentra VLC.** Instala VLC de **64 bits** en la carpeta que propone su instalador (paso 1) y pulsa **Ajustes → Reproductor → Buscar otra vez**, o vuelve a abrir la app.
+
+**Va lento con listas muy grandes.** Desactiva **Ajustes → Imágenes → Mostrar logos y carátulas**: la app deja de descargar las portadas.
+
+**¿Dónde se guardan mis listas?** Solo en tu ordenador, en `%APPDATA%\iptv-rs\data`. Las contraseñas de Xtream se guardan sin cifrar, así que no compartas esa carpeta. Si la app se cierra por un error, ahí queda también un archivo `errores.log` que ayuda a encontrar el fallo.
+
+**¿Hay versión para Mac o Linux?** De momento solo se publica el ejecutable de Windows. En otros sistemas se puede compilar desde el código (ver abajo), aunque el reproductor integrado solo está probado en Windows.
+
+---
+
+<h2 id="english">English</h2>
+
+Nova IPTV brings your channels, movies and series together in a Windows desktop app that looks and feels like a streaming platform. It works with **M3U** playlists and **Xtream Codes** accounts, and it is available in English and Spanish. It doesn't include any channels or content: you need a playlist or an account from your IPTV provider.
+
+![Nova IPTV home screen in English](docs/captura-english.jpg)
+
+### Getting started
+
+1. **Install [VLC](https://www.videolan.org/vlc/)**, the 64-bit version (the website's default). Nova IPTV uses its engine to play video; you never need to open VLC itself.
+2. **Download [`Nova-IPTV-windows-x64.exe`](../../releases/latest/download/Nova-IPTV-windows-x64.exe)** and double-click it. There's nothing to install. If Windows shows **"Windows protected your PC"**, click **More info** and then **Run anyway**. This happens with apps that don't have a paid code-signing certificate, and only the first time.
+3. **Add your list**: paste your M3U link (or pick the `.m3u` file), or enter your Xtream server, username and password. A `get.php?username=...&password=...` link pasted into "Server" fills in the rest.
+
+The app starts in your Windows language. Change it at any time in **Settings → Language**.
+
+### Using it
+
+- Browse **Home**, **Live TV**, **Movies**, **Series** and **My List**. Click a cover for its details, or **+** to save it to My List.
+- In **Live TV**, a click plays the channel in the side panel with what's on now and next. Double-click, or **Watch big**, to fill the window.
+- Press `/` or the magnifier to search. Accents don't matter.
+- If a channel fails, the player tells you why and lets you **Try again** or open it in another player.
+
+| Mouse | Keyboard | Action |
+| --- | --- | --- |
+| Click the video | `Space` or `K` | Pause or resume |
+| Double-click the video | `F` | Full screen |
+| ↺10 and ↻10 buttons | `←` / `→` | Back or forward 10 seconds (movies and series) |
+| — | `↑` / `↓` | Volume up or down |
+| Speaker button | `M` | Mute |
+| Channel buttons (live) | `Page Up` / `Page Down` | Previous or next channel |
+| Top-left arrow | `Esc` | Leave full screen, or go back |
+
+### Troubleshooting
+
+- **A channel won't play**: try **Try again**. For Xtream accounts where no live channel plays, edit the list and switch the video format between **MPEG-TS** and **HLS**.
+- **The list won't load**: read the message. If the link works elsewhere, change the User-Agent in **Settings → Connection**.
+- **VLC not found**: install 64-bit VLC in the folder its installer suggests, then press **Settings → Player → Search again**, or restart the app.
+- **Your data** stays on your computer, in `%APPDATA%\iptv-rs\data`. Xtream passwords are stored unencrypted, so don't share that folder.
+
+---
+
+## Para desarrolladores / For developers
+
+Nova IPTV es una app [Tauri 2](https://tauri.app): la interfaz está hecha con [Svelte 5](https://svelte.dev) y TypeScript, y todo lo demás (listas M3U, API de Xtream, ajustes y reproducción) en Rust. El vídeo lo pinta libVLC (VLC 3), cargado en tiempo de ejecución, en una ventana nativa que queda debajo de la interfaz web. El sistema visual está descrito en [`docs/DESIGN.md`](docs/DESIGN.md).
+
+### Requisitos
 
 - [Rust](https://rustup.rs) estable (edición 2024).
-- En Windows, Visual Studio Build Tools con la carga de trabajo «Desarrollo para el escritorio con C++» (incluye `rc.exe`, que incrusta el icono en el `.exe`).
+- [Node.js](https://nodejs.org) 22 o posterior.
+- En Windows, Visual Studio Build Tools con «Desarrollo para el escritorio con C++». WebView2 ya viene con Windows 10 y 11.
+- VLC de 64 bits, para probar el reproductor.
+
+### Compilar y probar
 
 ```powershell
-cargo build --release
+npm install
+npm run tauri dev
 ```
 
-El ejecutable queda en `target/release/iptv-rs.exe`, con su icono y los datos de versión. Es un único archivo: se puede copiar a cualquier carpeta.
+`npm run tauri dev` arranca la interfaz con recarga en caliente y abre la app. Para el ejecutable final:
+
+```powershell
+npx tauri build --no-bundle
+```
+
+Queda en `src-tauri/target/release/nova-iptv.exe`, con la interfaz dentro: es un único archivo.
+
+Comprobaciones (las mismas que pasa el flujo de CI):
+
+```powershell
+npm run check
+cd src-tauri
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
 
 ### Publicar una versión
 
-Al subir una etiqueta `vX.Y.Z`, el flujo [`release.yml`](.github/workflows/release.yml) pasa los tests, compila el ejecutable y lo publica en una nueva versión de GitHub:
+Al subir una etiqueta `vX.Y.Z`, el flujo [`release.yml`](.github/workflows/release.yml) pasa los tests, compila el ejecutable y lo publica como `Nova-IPTV-windows-x64.exe` en una nueva versión de GitHub. El nombre no cambia entre versiones, así que el enlace de descarga de este README siempre lleva a la última.
 
-```powershell
-git tag v0.1.0
-git push origin v0.1.0
-```
+### Modo de desarrollo
 
-## Uso
-
-1. Pulsa **Añadir fuente**.
-2. Elige **Lista M3U** (URL o archivo) o **Xtream Codes** (servidor, usuario y contraseña). Si pegas en «Servidor» el enlace `get.php?username=...&password=...` completo, se rellenan solos el usuario y la contraseña.
-3. Navega por las pestañas (TV en directo, Películas, Series) y por las categorías. Para reproducir, haz doble clic o pulsa `Enter`.
-
-Para probar sin proveedor, abre la lista de ejemplo [`examples/demo.m3u`](examples/demo.m3u). Sus canales son ficticios y no reproducen nada.
-
-### Si una fuente no carga
-
-- El mensaje de error dice qué ha fallado: servidor no encontrado, acceso rechazado, enlace que abre una página web…
-- Algunos proveedores solo aceptan ciertos programas. La app se identifica como VLC; puedes cambiarlo en **Ajustes → User-Agent**.
-- Si el enlace funciona en otros dispositivos pero aquí dice que no encuentra el servidor, puede que tu operador lo bloquee.
-- Los errores inesperados se guardan en `%APPDATA%\iptv-rs\data\errores.log`.
-
-## Desarrollo
-
-```powershell
-cargo test
-cargo clippy --all-targets
-```
-
-Hay un modo de desarrollo, controlado por variables de entorno, que sirve para revisar la interfaz sin intervención manual:
+Con estas variables de entorno se revisa la interfaz sin intervención manual. Mientras alguna está activa no se guarda nada: ni la configuración ni la posición de la ventana.
 
 | Variable | Efecto |
 | --- | --- |
-| `IPTV_DEMO=<ruta.m3u>` | Arranca con esa lista y no guarda ninguna configuración. |
-| `IPTV_SCREENSHOT=<salida.png>` | Guarda una captura de la ventana cuando la lista carga y cierra la app. |
-| `IPTV_THEME=light` | Fuerza el tema claro. |
-| `IPTV_VIEW=form\|settings\|movies\|series\|welcome` | Abre ese diálogo o esa pestaña (`welcome` arranca sin fuentes). |
-| `IPTV_PLAY=mini\|large\|full` | Reproduce el canal seleccionado, sin sonido, en ese tamaño. Con `IPTV_SCREENSHOT`, la captura se hace cuando hay imagen o un error. |
-
-En el modo de desarrollo no se guarda nada: ni la configuración ni la posición de la ventana.
+| `IPTV_DEMO=<lista>` | Arranca con esa lista (ruta o URL de un M3U). Un enlace `.../get.php?username=...&password=...` se abre como cuenta Xtream. [`examples/demo.m3u`](examples/demo.m3u) tiene canales ficticios que no reproducen nada. |
+| `IPTV_VIEW=<pantalla>` | Abre `home`, `live`, `movies`, `series`, `mylist`, `search`, `settings`, `form`, `detail` o `welcome` (esta última arranca sin listas). |
+| `IPTV_PLAY=mini\|large\|full` | Reproduce, sin sonido, el primer elemento de la pantalla en ese tamaño. |
+| `IPTV_SEEK=<segundos>` | Con `IPTV_PLAY`, salta a ese segundo. |
+| `IPTV_LANG=es\|en` | Fuerza el idioma. |
 
 ### Estructura
 
-| Archivo | Contenido |
+| Ruta | Contenido |
 | --- | --- |
-| `src/m3u.rs` | Parser M3U extendido |
-| `src/xtream.rs` | Cliente de la API Xtream Codes (`player_api.php`) |
-| `src/model.rs` | Modelo común (`Item`, `Library`, categorías) |
-| `src/player.rs` | Detección y lanzamiento de mpv / VLC en otra ventana |
-| `src/vlc.rs` | Carga de libVLC en tiempo de ejecución y recepción de los fotogramas |
-| `src/playback.rs` | Reproductor integrado: estados, errores y controles |
-| `src/net.rs` | Cliente HTTP (ureq) |
-| `src/app.rs` | Pantallas y estado de la aplicación |
-| `src/widgets.rs` | Componentes propios (botones, pestañas, buscador...) |
-| `src/theme.rs` | Paleta, tipografía y estilo de egui |
-| `src/icons.rs` | Iconos vectoriales de la interfaz |
-| `src/icon.rs` | Icono del programa (ventana y `.exe`) |
-| `build.rs` | Incrusta el icono y la versión en el `.exe` de Windows |
-| `src/dev.rs` | Modo de capturas para desarrollo |
+| `src/App.svelte`, `src/pages/` | Pantallas: inicio, TV en directo, películas, series, Mi lista, búsqueda |
+| `src/components/` | Cartel principal, filas, portadas, fichas, formularios, ajustes |
+| `src/player/` | Controles del reproductor y estados (conectando, error, fin) |
+| `src/lib/` | Llamadas a Rust (`api.ts`), estado de la app (`store.svelte.ts`) y textos en los dos idiomas (`i18n.svelte.ts`) |
+| `src-tauri/src/commands.rs` | Órdenes que la interfaz pide a Rust |
+| `src-tauri/src/library.rs` | Carga de una lista y envío a la interfaz (sin las URL, que llevan la contraseña) |
+| `src-tauri/src/m3u.rs` | Parser M3U extendido (`tvg-*`, `group-title`, `#EXTVLCOPT`, cabeceras estilo Kodi) |
+| `src-tauri/src/xtream.rs` | Cliente de la API Xtream Codes (`player_api.php`) |
+| `src-tauri/src/vlc.rs`, `video.rs` | Carga de libVLC y ventana de vídeo bajo la interfaz |
+| `src-tauri/src/playback.rs` | Reproductor integrado: estados, errores y controles |
+| `src-tauri/src/player.rs` | Reproductor externo (mpv o VLC en su propia ventana) |
+| `src-tauri/src/settings.rs` | Ajustes en `settings.json`, con importación de los de versiones anteriores |
+| `src-tauri/src/i18n.rs` | Mensajes del backend en los dos idiomas |
+| `src-tauri/src/dev.rs` | Modo de desarrollo |
+| `docs/make_logo.py` | Genera el logo |
 
-## Privacidad
+## Créditos
 
-La configuración (fuentes, credenciales de Xtream y favoritos) se guarda **en texto plano** en la carpeta de datos de la aplicación del sistema operativo. Las URLs de los streams de Xtream contienen el usuario y la contraseña, porque así funciona ese protocolo.
-
-## Próximos pasos
-
-- Elegir pista de audio y subtítulos en el reproductor integrado.
-- Guía XMLTV completa para listas M3U (`url-tvg`).
-- Catch-up / timeshift en Xtream.
-- Guardado de credenciales en el almacén seguro del sistema.
-- Caché local de las listas para arrancar sin conexión.
+- La captura del reproductor muestra [Big Buck Bunny](https://peach.blender.org), © Blender Foundation, con licencia [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). El resto de títulos, portadas y canales de las capturas son inventados.
+- Iconos de [Lucide](https://lucide.dev) (licencia ISC) y tipografía [Figtree](https://github.com/erikdkennedy/figtree) (licencia SIL OFL).
+- La reproducción usa [libVLC](https://www.videolan.org/vlc/libvlc.html) de la instalación de VLC del usuario; Nova IPTV no la incluye.

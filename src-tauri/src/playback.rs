@@ -1,0 +1,301 @@
+//! Sesión de reproducción: estado, errores y lo que se cuenta a la interfaz.
+//!
+//! Si un canal falla, se comprueba el enlace para explicar el motivo
+//! concreto (servidor caído, acceso rechazado, suscripción caducada...) en el
+//! propio reproductor.
+
+use std::ffi::c_void;
+use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+
+use crate::model::StreamHeaders;
+use crate::vlc::{self, State};
+use crate::{net, tr};
+
+/// Tiempo máximo esperando la primera imagen antes de dar el canal por caído.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(25);
+
+/// Lo que se va a reproducir.
+#[derive(Clone, Debug)]
+pub struct Media {
+    pub title: String,
+    pub live: bool,
+    /// Elemento de la biblioteca (para zapear y marcar el que suena).
+    pub item_id: Option<String>,
+    pub url: String,
+    pub headers: StreamHeaders,
+}
+
+enum Phase {
+    Connecting,
+    Playing,
+    Ended,
+    Failed { message: String, checking: bool },
+}
+
+/// Estado que se envía a la interfaz con el evento `player`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    /// `connecting`, `playing`, `ended` o `failed`.
+    pub phase: &'static str,
+    pub message: Option<String>,
+    /// En `failed`: todavía se está comprobando el enlace.
+    pub checking: bool,
+    pub time: i64,
+    pub length: i64,
+    pub seekable: bool,
+    pub paused: bool,
+    pub buffering: bool,
+    pub item_id: Option<String>,
+}
+
+pub struct Session {
+    pub media: Media,
+    engine: &'static vlc::Engine,
+    user_agent: String,
+    hwnd: isize,
+    player: Option<vlc::Player>,
+    phase: Phase,
+    started: Instant,
+    probe: Option<Receiver<String>>,
+    paused: bool,
+    volume_applied: bool,
+    /// Último salto pedido: los saltos seguidos se suman a este y no a la
+    /// posición, que tarda un momento en ponerse al día.
+    last_seek: Option<(Instant, i64)>,
+}
+
+/// Para y libera un reproductor sin bloquear a quien llama: VLC puede tardar
+/// en cerrar una conexión que no responde.
+pub fn release(player: vlc::Player) {
+    std::thread::spawn(move || drop(player));
+}
+
+impl Session {
+    pub fn new(
+        engine: &'static vlc::Engine,
+        media: Media,
+        user_agent: &str,
+        hwnd: *mut c_void,
+    ) -> Self {
+        let mut s = Self {
+            media,
+            engine,
+            user_agent: user_agent.to_owned(),
+            hwnd: hwnd as isize,
+            player: None,
+            phase: Phase::Connecting,
+            started: Instant::now(),
+            probe: None,
+            paused: false,
+            volume_applied: false,
+            last_seek: None,
+        };
+        s.start();
+        s
+    }
+
+    fn user_agent(&self) -> String {
+        self.media
+            .headers
+            .user_agent
+            .clone()
+            .unwrap_or_else(|| self.user_agent.clone())
+    }
+
+    fn start(&mut self) {
+        let ua = self.user_agent();
+        let mut options = Vec::new();
+        if !ua.trim().is_empty() {
+            options.push(format!(":http-user-agent={ua}"));
+        }
+        if let Some(r) = &self.media.headers.referrer {
+            options.push(format!(":http-referrer={r}"));
+        }
+        self.started = Instant::now();
+        self.volume_applied = false;
+        self.paused = false;
+        self.phase = Phase::Connecting;
+        match self
+            .engine
+            .play(&self.media.url, &options, self.hwnd as *mut c_void)
+        {
+            Ok(player) => self.player = Some(player),
+            Err(message) => {
+                self.phase = Phase::Failed {
+                    message,
+                    checking: false,
+                }
+            }
+        }
+    }
+
+    pub fn retry(&mut self) {
+        if let Some(p) = self.player.take() {
+            release(p);
+        }
+        self.probe = None;
+        self.start();
+    }
+
+    /// Suelta el reproductor (al cerrar o cambiar de canal).
+    pub fn stop(mut self) {
+        if let Some(p) = self.player.take() {
+            release(p);
+        }
+    }
+
+    /// El reproductor ha fallado: se suelta y se comprueba el enlace para
+    /// dar un motivo concreto.
+    fn fail(&mut self, fallback: String) {
+        if let Some(p) = self.player.take() {
+            release(p);
+        }
+        self.phase = Phase::Failed {
+            message: fallback.clone(),
+            checking: true,
+        };
+        let (tx, rx) = mpsc::channel();
+        let (url, ua) = (self.media.url.clone(), self.user_agent());
+        std::thread::spawn(move || {
+            let _ = tx.send(net::probe(&url, &ua, &fallback));
+        });
+        self.probe = Some(rx);
+    }
+
+    pub fn is_playing(&self) -> bool {
+        matches!(self.phase, Phase::Playing)
+    }
+
+    /// Actualiza el estado a partir de VLC. Se llama varias veces por
+    /// segundo desde un hilo de fondo.
+    pub fn tick(&mut self, volume: u8, muted: bool) {
+        if let Some(rx) = &self.probe
+            && let Ok(message) = rx.try_recv()
+        {
+            self.phase = Phase::Failed {
+                message,
+                checking: false,
+            };
+            self.probe = None;
+        }
+        let Some(player) = &self.player else {
+            return;
+        };
+        let state = player.state();
+        // Ya ha llegado algo: imagen, o al menos el reloj avanza (radio).
+        let started = player.has_video() || player.time().0 > 0;
+        match state {
+            State::Playing => {
+                if !self.volume_applied {
+                    player.set_volume(volume, muted);
+                    self.volume_applied = true;
+                }
+                self.paused = false;
+                if started || self.started.elapsed() > Duration::from_secs(2) {
+                    self.phase = Phase::Playing;
+                }
+            }
+            State::Paused => self.paused = true,
+            State::Opening | State::Buffering => {
+                if !started && self.started.elapsed() > CONNECT_TIMEOUT {
+                    self.fail(tr!(
+                        "El canal no envía imagen. Puede estar caído o saturado; prueba más tarde.",
+                        "The channel isn't sending any picture. It may be down or overloaded; \
+                         try again later."
+                    ));
+                }
+            }
+            State::Error => {
+                self.fail(tr!(
+                    "El canal responde, pero no se pudo abrir el vídeo. Si es una cuenta Xtream, \
+                     prueba el otro formato (HLS o MPEG-TS) al editar la lista.",
+                    "The channel responds, but the video couldn't be opened. If it's an Xtream \
+                     account, try the other format (HLS or MPEG-TS) when editing the list."
+                ));
+            }
+            State::Ended => {
+                // VLC también da por «terminado» lo que no ha llegado a abrir.
+                if !started {
+                    self.fail(tr!(
+                        "No se pudo abrir el vídeo.",
+                        "The video couldn't be opened."
+                    ));
+                } else if self.media.live {
+                    self.fail(tr!(
+                        "La emisión se ha cortado.",
+                        "The broadcast was interrupted."
+                    ));
+                } else if let Some(p) = self.player.take() {
+                    release(p);
+                    self.phase = Phase::Ended;
+                }
+            }
+            State::Stopped => {}
+        }
+    }
+
+    pub fn status(&self) -> Status {
+        let (time, length) = self.player.as_ref().map_or((0, 0), vlc::Player::time);
+        let buffering = self
+            .player
+            .as_ref()
+            .is_some_and(|p| p.state() == State::Buffering);
+        let (phase, message, checking) = match &self.phase {
+            Phase::Connecting => ("connecting", None, false),
+            Phase::Playing => ("playing", None, false),
+            Phase::Ended => ("ended", None, false),
+            Phase::Failed { message, checking } => ("failed", Some(message.clone()), *checking),
+        };
+        Status {
+            phase,
+            message,
+            checking,
+            time,
+            length,
+            seekable: !self.media.live && self.player.as_ref().is_some_and(vlc::Player::seekable),
+            paused: self.paused,
+            buffering,
+            item_id: self.media.item_id.clone(),
+        }
+    }
+
+    pub fn set_pause(&mut self, pause: bool) {
+        if let Some(player) = &self.player
+            && self.is_playing()
+        {
+            self.paused = pause;
+            player.set_pause(pause);
+        }
+    }
+
+    pub fn seek_to(&mut self, ms: i64) {
+        if let Some(player) = &self.player
+            && player.seekable()
+        {
+            let (_, len) = player.time();
+            let end = if len > 0 { len - 1 } else { i64::MAX };
+            let target = ms.clamp(0, end);
+            player.seek(target);
+            self.last_seek = Some((Instant::now(), target));
+        }
+    }
+
+    pub fn seek_by(&mut self, ms: i64) {
+        let Some(player) = &self.player else { return };
+        let base = match self.last_seek {
+            Some((at, target)) if at.elapsed() < Duration::from_millis(1500) => target,
+            _ => player.time().0,
+        };
+        self.seek_to(base + ms);
+    }
+
+    pub fn apply_audio(&self, volume: u8, muted: bool) {
+        if let Some(player) = &self.player {
+            player.set_volume(volume, muted);
+        }
+    }
+}

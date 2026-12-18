@@ -13,13 +13,32 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
+      # Interfaz (Svelte + TypeScript)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Dependencias de la interfaz
+        run: npm ci
+      - name: Tipos de la interfaz
+        run: npm run check
+      - name: Compilar la interfaz
+        run: npm run build
+
+      # Backend (Rust)
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
       - name: Formato
+        working-directory: src-tauri
         run: cargo fmt --check
       - name: Clippy
-        run: cargo clippy --all-targets -- -D warnings
+        working-directory: src-tauri
+        run: cargo clippy --all-targets --locked -- -D warnings
       - name: Tests
-        run: cargo test
+        working-directory: src-tauri
+        run: cargo test --locked

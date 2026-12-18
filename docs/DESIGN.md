@@ -1,72 +1,83 @@
-# Sistema visual
+# Sistema visual de Nova IPTV
 
-La idea de partida es el **mando a distancia**: lo que se recuerda de una tele
-es el número de canal que aparece en la esquina al cambiar. La interfaz se
-mantiene tranquila, en índigo, y el ámbar se reserva para lo que importa.
+Nova IPTV se parece a una plataforma de streaming: una sala oscura en la que mandan las portadas y el vídeo, y una interfaz que se aparta. Tres reglas lo resumen:
+
+1. **El contenido es el color.** La interfaz es negra, gris y blanca. Las portadas, los fondos y el vídeo ponen el resto.
+2. **Un solo acento, violeta, y poco.** Marca lo que está activo o en curso: el progreso, el foco del teclado, el canal seleccionado, el botón principal de la bienvenida. Nunca decora.
+3. **Una sola tipografía.** Figtree, de la más fina a la más gruesa según el peso del texto. Nada de mayúsculas en etiquetas ni de textos en dos colores.
+
+El código de estos valores está en [`src/app.css`](../src/app.css).
 
 ## Color
 
-| Nombre | Oscuro | Claro | Uso |
-| --- | --- | --- | --- |
-| `bg` | `#151326` | `#ECECF4` | Fondo de la lista |
-| `panel` | `#1B1931` | `#F6F6FB` | Barras, paneles y diálogos |
-| `surface` | `#24213D` | `#FFFFFF` | Controles |
-| `selected` | `#332F5A` | `#DDD9F3` | Fila o categoría elegida |
-| `accent` | `#F2B544` | `#ECA623` | Acción principal, número de canal elegido, favoritos, progreso |
-| `live` | `#FF5C61` | `#D12B36` | Etiqueta «En directo» |
-| `screen` | `#0F0D1E` | `#1A1730` | La «pantalla» del panel de detalles (oscura en ambos temas) |
+| Token | Valor | Uso |
+| --- | --- | --- |
+| `--bg` | `#141414` | Fondo de la app. Lo pinta la ventana nativa: la página es transparente para que se vea el vídeo de debajo |
+| `--surface` | `#181818` | Fichas y diálogos |
+| `--surface-2` | `#232323` | Campos, filas de episodios, menús |
+| `--surface-3` | `#2f2f2f` | Portadas que aún cargan, logos de canal |
+| `--text` | `#ffffff` | Títulos y texto principal |
+| `--text-2` | `#b3b3b3` | Texto secundario, metadatos |
+| `--text-3` | `#7c7c7c` | Pistas y números de canal |
+| `--accent` | `#9f45f5` | Progreso, selección |
+| `--accent-hi` | `#c08cff` | Foco del teclado y acento en texto o bordes finos |
+| `--live` | `#ff5c61` | Punto de «en directo» y errores |
+| `--ok` | `#46d369` | Valoraciones y confirmaciones |
 
-Reglas:
-
-- **Un solo botón ámbar por pantalla**: «Reproducir» en la principal y la
-  acción que confirma en cada diálogo. «Añadir fuente» es secundario.
-- El ámbar también marca dónde estás: el subrayado de la pestaña, la barra de
-  la categoría y el número del canal elegido.
-- Todo el texto cumple un contraste de 4,5:1 o más en ambos temas; lo
-  comprueba el test `text_contrast_meets_wcag_aa` de `src/theme.rs`.
+Encima del vídeo no se usa `backdrop-filter`: el vídeo es una ventana nativa aparte y el desenfoque no lo alcanza. Los controles se separan del vídeo con degradados negros arriba y abajo.
 
 ## Tipografía
 
-- **Bahnschrift** (la DIN de Windows): títulos y números de canal. Es la letra
-  de las señales y los marcadores: encaja con un número que se lee de lejos.
-- **Segoe UI** para el texto y **Segoe UI Semibold** para el énfasis.
-- Escala: 12 · 14 · 16 · 21 · 28 px. Las etiquetas van en minúsculas normales,
-  nunca en mayúsculas.
+[Figtree](https://github.com/erikdkennedy/figtree) variable, incluida en la app (no depende de internet).
+
+| Uso | Tamaño | Peso |
+| --- | --- | --- |
+| Título del cartel principal | `clamp(2.2rem, 4.6vw, 4.6rem)`, interletraje −0,035em | 820 |
+| Título de página y de ficha | 1,6–2,4rem | 750 |
+| Título de fila | `clamp(1.05rem, 1.35vw, 1.45rem)` | 700 |
+| Texto | 15px, interlineado 1,45 | 400–500 |
+| Metadatos y pistas | 0,8–0,88rem | 500–600 |
 
 ## Componentes
 
-Todos están en `src/widgets.rs` y comparten una altura de control de 34 px y
-un radio de 8 px:
-
-- Botones `Primary` (ámbar), `Secondary` y `Danger`; botones de solo icono con
-  descripción emergente.
-- Pestañas con icono, nombre, recuento y subrayado.
-- Control segmentado (tipo de fuente, formato, tema).
-- Buscador con icono, atajo `Ctrl F` visible y botón para borrar.
-- Opciones de radio y casillas propias, con el estado elegido en ámbar.
-
-Los iconos (`src/icons.rs`) se dibujan en una rejilla de 20×20 con el mismo
-trazo, en lugar de mezclar emojis de distintas fuentes. El icono del programa
-(`src/icon.rs`) es el mismo dibujo en la ventana, en la marca de la barra
-superior y en el `.exe`.
+- **Botones.** Rectángulos con esquinas de 4px. El principal es blanco con texto negro («Reproducir»); el secundario, gris translúcido (`rgba(109,109,110,.7)`); el de acento, violeta, solo en la bienvenida. Los redondos (`.round`) son para acciones sobre una portada, como añadir a Mi lista.
+- **Cartel principal.** Ocupa hasta el 82% del alto de la ventana con un título de la sección elegido al azar. Tiene cuatro variantes según lo que dé la lista: fondo panorámico, portada desenfocada, logo de canal o, sin imágenes, el brillo violeta del logo. Se oscurece desde la izquierda para leer el texto y se funde abajo con el color de la página.
+- **Filas.** Una por categoría, con flechas para desplazarla que aparecen al pasar el ratón. Cada fila se carga cuando entra en pantalla.
+- **Portadas.** Verticales (2:3) para películas y series; apaisadas (16:9) con el logo centrado para canales. Al pasar el ratón crecen un 10% y muestran el título, el botón de reproducir y «+». Sin imagen, muestran el título; los canales, sus iniciales.
+- **Fichas.** Diálogo centrado con la imagen arriba, los datos y, en series, el selector de temporada y la lista de episodios. Se cierran con `Esc` o pulsando fuera.
+- **Avisos.** Mensajes breves abajo, en el centro, que se van solos.
 
 ## Pantallas
 
-- **Directo**: lista con número de canal, logo, nombre y categoría. Al pasar el
-  ratón aparecen «Reproducir» y la estrella de favorito.
-- **Películas y series**: cuadrícula de pósters 2:3. Sin póster, se muestra el
-  título sobre un resplandor con el color del elemento.
-- **Detalles**: una «pantalla» con el resplandor del canal, el logo y el número
-  en ámbar, como el indicador de un televisor.
-- **Estados vacíos y errores**: dicen qué ha pasado y ofrecen el siguiente
-  paso (reintentar, editar la fuente, borrar la búsqueda, ver todos).
+- **Bienvenida.** El anillo del logo en grande, una frase y un único botón de acento para añadir la primera lista. Arriba a la derecha, el idioma.
+- **Inicio, Películas, Series.** Cartel principal y filas. Películas y Series tienen además un selector de categoría que cambia las filas por una cuadrícula.
+- **TV en directo.** Tres columnas: categorías, lista de canales (virtualizada, aguanta miles) y vista previa con la guía de ahora y después.
+- **Reproductor.** A toda ventana. Arriba, volver y el distintivo «En directo». Abajo, la barra de progreso a todo lo ancho y los botones. Los controles se esconden a los 3 segundos sin mover el ratón. Un clic pausa (con 260 ms de espera para distinguirlo del doble clic, que pone pantalla completa) y un icono grande en el centro confirma cada pausa o salto.
+- **Mini reproductor.** El vídeo en el panel de TV en directo; doble clic lo pasa a grande.
+
+## Movimiento
+
+- Transiciones de 150–250 ms con `cubic-bezier(0.2, 0.8, 0.2, 1)`.
+- Al abrir la app, el anillo del logo se dibuja y aparece «nova» (dura unos dos segundos).
+- Con «reducir movimiento» activado en Windows, la presentación se salta y las transiciones son instantáneas.
 
 ## Teclado
 
-`Ctrl+F` busca, `↑`/`↓` recorren la lista (en la cuadrícula saltan una fila y
-`←`/`→` un póster), `Intro` reproduce y `Esc` borra la búsqueda. Con `Tab` se
-recorren los controles; el foco se ve con un anillo ámbar.
+Todo se puede hacer con el teclado y el foco siempre se ve (anillo violeta claro).
 
-## Primera vez
+| Tecla | Dónde | Acción |
+| --- | --- | --- |
+| `/` | Fuera del reproductor | Buscar |
+| `↑` `↓` `RePág` `AvPág` `Inicio` `Fin` | Lista de canales | Moverse |
+| `Intro` | Lista de canales | Ver el canal (otra vez: en grande) |
+| `Espacio` `K` | Reproductor | Pausa |
+| `←` `→` | Reproductor (películas y series) | 10 segundos atrás o adelante |
+| `↑` `↓` | Reproductor | Volumen |
+| `M` | Reproductor | Silenciar |
+| `F` | Reproductor | Pantalla completa |
+| `RePág` `AvPág` | Reproductor (directo) | Canal anterior o siguiente |
+| `Esc` | Cualquier sitio | Cerrar o volver |
 
-![Pantalla de bienvenida](captura-bienvenida.png)
+## Logo
+
+Un anillo de eclipse violeta con un destello blanco arriba a la derecha, sobre un cuadrado oscuro. En la barra de navegación, el anillo hace de «o» en la palabra «nova». Se genera con [`make_logo.py`](make_logo.py).

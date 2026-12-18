@@ -1,0 +1,277 @@
+/*
+ * Nova IPTV: sala oscura, una sola tipografía y un acento violeta que se usa
+ * poco (progreso, foco, selección). El fondo #141414 lo pinta la ventana
+ * nativa: la página es transparente para que el vídeo, que está debajo,
+ * se vea a través de los huecos que deja el reproductor.
+ */
+
+:root {
+  --bg: #141414;
+  --surface: #181818;
+  --surface-2: #232323;
+  --surface-3: #2f2f2f;
+  --line: rgba(255, 255, 255, 0.12);
+  --line-strong: rgba(255, 255, 255, 0.28);
+  --text: #ffffff;
+  --text-2: #b3b3b3;
+  --text-3: #7c7c7c;
+  --accent: #9f45f5;
+  --accent-hi: #c08cff;
+  --accent-ink: #ffffff;
+  --live: #ff5c61;
+  --ok: #46d369;
+  --danger: #ff5c61;
+
+  --font: 'Figtree Variable', 'Segoe UI', system-ui, sans-serif;
+  --pad-x: clamp(20px, 4vw, 60px);
+  --nav-h: 68px;
+  --radius: 4px;
+  --radius-lg: 8px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  color-scheme: dark;
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--text);
+  background: transparent;
+  -webkit-font-smoothing: antialiased;
+  font-optical-sizing: auto;
+  text-rendering: optimizeLegibility;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+}
+
+#app {
+  height: 100%;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+img {
+  display: block;
+}
+
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-hi);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* Barras de desplazamiento discretas, como el resto de la sala. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 255, 255, 0.3);
+}
+
+/* ---- botones ---------------------------------------------------------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 26px 0 22px;
+  border-radius: var(--radius);
+  font-size: 1.05rem;
+  font-weight: 650;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s,
+    opacity 0.15s;
+}
+
+.btn.small {
+  height: 36px;
+  padding: 0 18px;
+  font-size: 0.95rem;
+}
+
+.btn.primary {
+  background: #fff;
+  color: #000;
+}
+.btn.primary:hover {
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.btn.secondary {
+  background: rgba(109, 109, 110, 0.7);
+  color: #fff;
+}
+.btn.secondary:hover {
+  background: rgba(109, 109, 110, 0.45);
+}
+
+.btn.accent {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.btn.accent:hover {
+  background: #8a33e0;
+}
+
+.btn.ghost {
+  color: var(--text-2);
+  padding: 0 14px;
+}
+.btn.ghost:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.btn.danger {
+  background: var(--danger);
+  color: #fff;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+}
+
+/* Botón redondo con borde (Mi lista, valorar...). */
+.round {
+  display: inline-grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 2px solid var(--line-strong);
+  background: rgba(42, 42, 42, 0.6);
+  color: #fff;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+  flex: none;
+}
+.round:hover {
+  border-color: #fff;
+}
+.round.small {
+  width: 34px;
+  height: 34px;
+}
+
+/* ---- campos ----------------------------------------------------------- */
+
+.field {
+  display: grid;
+  gap: 6px;
+}
+
+.field > span {
+  font-size: 0.9rem;
+  color: var(--text-2);
+}
+
+.input {
+  height: 46px;
+  width: 100%;
+  padding: 0 14px;
+  background: #333;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  color: #fff;
+  transition: border-color 0.15s;
+  user-select: text;
+}
+
+.input::placeholder {
+  color: #8c8c8c;
+}
+
+.input:focus {
+  border-color: var(--accent-hi);
+  background: #3a3a3a;
+  outline: none;
+}
+
+.hint {
+  font-size: 0.85rem;
+  color: var(--text-3);
+}
+
+.error-text {
+  color: var(--danger);
+  font-size: 0.92rem;
+}
+
+/* Texto para lectores de pantalla. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,32 @@
+[package]
+name = "nova-iptv"
+version = "0.3.0"
+edition = "2024"
+description = "Nova IPTV: reproductor IPTV de escritorio para listas M3U y cuentas Xtream Codes"
+
+[dependencies]
+base64 = "0.23.1"
+libloading = "0.8"
+raw-window-handle = "0.6"
+rfd = "0.18.0"
+ron = "0.12"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tauri = { version = "2", features = [] }
+tauri-plugin-window-state = "2"
+ureq = "3.6.0"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[profile.release]
+lto = "thin"
+strip = true
