@@ -56,7 +56,7 @@ mod imp {
                 std::ptr::null(),
             );
             let parent = if host.is_null() { top } else { host };
-            let class = wide("NovaVideo");
+            let class = wide("OndaliaVideo");
             let instance = GetModuleHandleW(std::ptr::null());
             let wc = WNDCLASSW {
                 lpfnWndProc: Some(DefWindowProcW),
@@ -69,7 +69,7 @@ mod imp {
             let hwnd = CreateWindowExW(
                 0,
                 class.as_ptr(),
-                wide("Nova video").as_ptr(),
+                wide("Ondalia video").as_ptr(),
                 WS_CHILD | WS_CLIPCHILDREN,
                 0,
                 0,

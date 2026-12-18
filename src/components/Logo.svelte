@@ -1,6 +1,6 @@
 <!--
-  Marca de Nova IPTV: un eclipse (anillo violeta) con un destello blanco
-  arriba a la derecha. En el logotipo hace de «o» en «nova».
+  Marca de Ondalia: un eclipse (anillo violeta) con un destello blanco
+  arriba a la derecha. En el logotipo hace de «o», la primera letra de «ondalia».
 -->
 <script lang="ts">
   let {
@@ -46,8 +46,8 @@
 {/snippet}
 
 {#if wordmark}
-  <span class="wordmark" style="font-size:{size}px" class:animate aria-label="Nova IPTV" role="img">
-    <span class="l" aria-hidden="true">n</span>{@render ring(size * 0.74)}<span class="l" aria-hidden="true">va</span>
+  <span class="wordmark" style="font-size:{size}px" class:animate aria-label="Ondalia" role="img">
+    {@render ring(size * 0.74)}<span class="l" aria-hidden="true">ndalia</span>
   </span>
 {:else}
   {@render ring(size)}
@@ -63,7 +63,7 @@
     color: #fff;
   }
   .wordmark .ring {
-    margin: 0 0.02em 0 0.04em;
+    margin: 0 0.03em 0 0;
     transform: translateY(0.07em);
     align-self: baseline;
   }

@@ -77,7 +77,7 @@
 <svelte:window onkeydown={globalKey} onmousedown={outside} />
 
 <header class="nav" class:solid={app.scrolled || app.view === 'live' || searching}>
-  <button class="brand" onclick={() => app.go('home')} aria-label="Nova IPTV">
+  <button class="brand" onclick={() => app.go('home')} aria-label="Ondalia">
     <Logo size={30} />
   </button>
 

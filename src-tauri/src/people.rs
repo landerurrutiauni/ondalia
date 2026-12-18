@@ -169,7 +169,7 @@ mod tests {
 
     #[test]
     fn saves_and_reads_back() {
-        let dir = std::env::temp_dir().join(format!("nova-reparto-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ondalia-reparto-{}", std::process::id()));
         let file = dir.join("lista.json");
         let mut c = Cache::open("lista", Some(file.clone()));
         let p = People {

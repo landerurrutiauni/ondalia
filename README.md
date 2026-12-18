@@ -1,35 +1,35 @@
 <p align="center">
-  <img src="docs/logo.png" width="112" alt="Logo de Nova IPTV">
+  <img src="docs/logo.png" width="112" alt="Logo de Ondalia">
 </p>
 
-<h1 align="center">Nova IPTV</h1>
+<h1 align="center">Ondalia</h1>
 
 <p align="center">
-  Tus canales, películas y series en una app de escritorio para Windows.<br>
+  Un reproductor IPTV para Windows con tus canales, películas y series.<br>
   Funciona con listas <b>M3U</b> y cuentas <b>Xtream Codes</b>. En español y en inglés.
 </p>
 
 <p align="center">
-  <a href="../../releases/latest/download/Nova-IPTV-windows-x64.exe"><b>Descargar Nova IPTV para Windows</b></a>
+  <a href="../../releases/latest/download/Ondalia-windows-x64.exe"><b>Descargar Ondalia para Windows</b></a>
   &nbsp;·&nbsp;
   <a href="../../releases">Todas las versiones</a>
   &nbsp;·&nbsp;
   <a href="#english">English</a>
 </p>
 
-![Pantalla de inicio de Nova IPTV](docs/captura-inicio.jpg)
+![Pantalla de inicio de Ondalia](docs/captura-inicio.jpg)
 
-> Nova IPTV no incluye canales ni contenido. Necesitas una lista o una cuenta de tu proveedor de IPTV. Las capturas usan un catálogo inventado para la demostración.
+> Ondalia no incluye canales ni contenido. Necesitas una lista o una cuenta de tu proveedor de IPTV. Las capturas usan un catálogo inventado para la demostración.
 
 ## Empezar
 
 ### 1. Instala VLC
 
-Nova IPTV reproduce el vídeo con el motor de [VLC](https://www.videolan.org/vlc/). Instálalo una vez, en su versión de **64 bits** (la que ofrece la web por defecto), y ya está: no hace falta abrirlo nunca.
+Ondalia reproduce el vídeo con el motor de [VLC](https://www.videolan.org/vlc/). Instálalo una vez, en su versión de **64 bits** (la que ofrece la web por defecto), y ya está: no hace falta abrirlo nunca.
 
-### 2. Descarga Nova IPTV y ábrela
+### 2. Descarga Ondalia y ábrela
 
-Descarga [`Nova-IPTV-windows-x64.exe`](../../releases/latest/download/Nova-IPTV-windows-x64.exe) y haz doble clic. No se instala: es un único archivo que puedes guardar donde quieras, por ejemplo en el escritorio.
+Descarga [`Ondalia-windows-x64.exe`](../../releases/latest/download/Ondalia-windows-x64.exe) y haz doble clic. No se instala: es un único archivo que puedes guardar donde quieras, por ejemplo en el escritorio.
 
 La primera vez, Windows puede mostrar el aviso **«Windows protegió su PC»**. Sale con los programas que no tienen una firma digital de pago, como este. Pulsa **Más información** y después **Ejecutar de todas formas**. No vuelve a salir.
 
@@ -76,7 +76,9 @@ Pulsa la lupa o la tecla `/` y escribe. No hace falta poner tildes: «espana» e
 
 El vídeo se ve dentro de la app. Si un canal no funciona, te lo dice ahí mismo (caído, enlace inexistente, suscripción caducada…) y te deja **reintentar** o abrirlo en otro reproductor.
 
-![Reproductor de Nova IPTV viendo una película](docs/captura-reproductor.jpg)
+En las películas y series que traen subtítulos o varios idiomas, el botón de **audio y subtítulos** (abajo a la derecha) deja elegir el idioma y activar o quitar los subtítulos. Lo que elijas se mantiene en el siguiente episodio.
+
+![Reproductor de Ondalia viendo una película](docs/captura-reproductor.jpg)
 
 | Con el ratón | Con el teclado | Qué hace |
 | --- | --- | --- |
@@ -85,6 +87,7 @@ El vídeo se ve dentro de la app. Si un canal no funciona, te lo dice ahí mismo
 | Botones ↺10 y ↻10 | `←` / `→` | Retrocede o avanza 10 segundos (películas y series) |
 | — | `↑` / `↓` | Sube o baja el volumen |
 | Botón del altavoz | `M` | Silencia |
+| Botón de audio y subtítulos | `C` | Elige idioma y subtítulos; `C` los quita o los vuelve a poner |
 | Botones de canal (en directo) | `RePág` / `AvPág` | Canal anterior o siguiente |
 | Flecha de arriba a la izquierda | `Esc` | Sale de pantalla completa, o vuelve atrás |
 
@@ -110,14 +113,14 @@ La app se abre en el idioma de tu Windows. Puedes cambiarlo cuando quieras en **
 
 <h2 id="english">English</h2>
 
-Nova IPTV brings your channels, movies and series together in a Windows desktop app that looks and feels like a streaming platform. It works with **M3U** playlists and **Xtream Codes** accounts, and it is available in English and Spanish. It doesn't include any channels or content: you need a playlist or an account from your IPTV provider.
+Ondalia is an IPTV player for Windows that brings your channels, movies and series together and looks and feels like a streaming platform. It works with **M3U** playlists and **Xtream Codes** accounts, and it is available in English and Spanish. It doesn't include any channels or content: you need a playlist or an account from your IPTV provider.
 
-![Nova IPTV home screen in English](docs/captura-english.jpg)
+![Ondalia home screen in English](docs/captura-english.jpg)
 
 ### Getting started
 
-1. **Install [VLC](https://www.videolan.org/vlc/)**, the 64-bit version (the website's default). Nova IPTV uses its engine to play video; you never need to open VLC itself.
-2. **Download [`Nova-IPTV-windows-x64.exe`](../../releases/latest/download/Nova-IPTV-windows-x64.exe)** and double-click it. There's nothing to install. If Windows shows **"Windows protected your PC"**, click **More info** and then **Run anyway**. This happens with apps that don't have a paid code-signing certificate, and only the first time.
+1. **Install [VLC](https://www.videolan.org/vlc/)**, the 64-bit version (the website's default). Ondalia uses its engine to play video; you never need to open VLC itself.
+2. **Download [`Ondalia-windows-x64.exe`](../../releases/latest/download/Ondalia-windows-x64.exe)** and double-click it. There's nothing to install. If Windows shows **"Windows protected your PC"**, click **More info** and then **Run anyway**. This happens with apps that don't have a paid code-signing certificate, and only the first time.
 3. **Add your list**: paste your M3U link (or pick the `.m3u` file), or enter your Xtream server, username and password. A `get.php?username=...&password=...` link pasted into "Server" fills in the rest.
 
 The app starts in your Windows language. Change it at any time in **Settings → Language**.
@@ -128,6 +131,7 @@ The app starts in your Windows language. Change it at any time in **Settings →
 - In **Live TV**, a click plays the channel in the side panel with what's on now and next. Double-click, or **Watch big**, to fill the window.
 - In **Movies** and **Series**, **Filters** narrows by genre, decade, minimum rating or an actor or director, and sorts by recently added, newest, top rated or A to Z. Click an actor's name on a title's page to see everything they're in. With Xtream accounts, movie casts only come one movie at a time: **Check them all** downloads them once and keeps them.
 - Press `/` or the magnifier to search. Accents don't matter.
+- Movies and series with subtitles or several languages show an **audio and subtitles** button in the player to pick the language and turn subtitles on or off. Your choice carries over to the next episode.
 - If a channel fails, the player tells you why and lets you **Try again** or open it in another player.
 
 | Mouse | Keyboard | Action |
@@ -137,6 +141,7 @@ The app starts in your Windows language. Change it at any time in **Settings →
 | ↺10 and ↻10 buttons | `←` / `→` | Back or forward 10 seconds (movies and series) |
 | — | `↑` / `↓` | Volume up or down |
 | Speaker button | `M` | Mute |
+| Audio and subtitles button | `C` | Pick language and subtitles; `C` turns subtitles off or back on |
 | Channel buttons (live) | `Page Up` / `Page Down` | Previous or next channel |
 | Top-left arrow | `Esc` | Leave full screen, or go back |
 
@@ -151,7 +156,7 @@ The app starts in your Windows language. Change it at any time in **Settings →
 
 ## Para desarrolladores / For developers
 
-Nova IPTV es una app [Tauri 2](https://tauri.app): la interfaz está hecha con [Svelte 5](https://svelte.dev) y TypeScript, y todo lo demás (listas M3U, API de Xtream, ajustes y reproducción) en Rust. El vídeo lo pinta libVLC (VLC 3), cargado en tiempo de ejecución, en una ventana nativa que queda debajo de la interfaz web. El sistema visual está descrito en [`docs/DESIGN.md`](docs/DESIGN.md).
+Ondalia es una app [Tauri 2](https://tauri.app): la interfaz está hecha con [Svelte 5](https://svelte.dev) y TypeScript, y todo lo demás (listas M3U, API de Xtream, ajustes y reproducción) en Rust. El vídeo lo pinta libVLC (VLC 3), cargado en tiempo de ejecución, en una ventana nativa que queda debajo de la interfaz web. El sistema visual está descrito en [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ### Requisitos
 
@@ -173,7 +178,7 @@ npm run tauri dev
 npx tauri build --no-bundle
 ```
 
-Queda en `src-tauri/target/release/nova-iptv.exe`, con la interfaz dentro: es un único archivo.
+Queda en `src-tauri/target/release/ondalia.exe`, con la interfaz dentro: es un único archivo.
 
 Comprobaciones (las mismas que pasa el flujo de CI):
 
@@ -187,7 +192,7 @@ cargo test
 
 ### Publicar una versión
 
-Al subir una etiqueta `vX.Y.Z`, el flujo [`release.yml`](.github/workflows/release.yml) pasa los tests, compila el ejecutable y lo publica como `Nova-IPTV-windows-x64.exe` en una nueva versión de GitHub. El nombre no cambia entre versiones, así que el enlace de descarga de este README siempre lleva a la última.
+Al subir una etiqueta `vX.Y.Z`, el flujo [`release.yml`](.github/workflows/release.yml) pasa los tests, compila el ejecutable y lo publica como `Ondalia-windows-x64.exe` en una nueva versión de GitHub. El nombre no cambia entre versiones, así que el enlace de descarga de este README siempre lleva a la última.
 
 ### Modo de desarrollo
 
@@ -223,6 +228,19 @@ Con estas variables de entorno se revisa la interfaz sin intervención manual. M
 
 ## Créditos
 
-- La captura del reproductor muestra [Big Buck Bunny](https://peach.blender.org), © Blender Foundation, con licencia [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). El resto de títulos, portadas y canales de las capturas son inventados.
+- Las capturas del reproductor y de TV en directo muestran [Big Buck Bunny](https://peach.blender.org), © Blender Foundation, con licencia [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). El resto de títulos, portadas y canales de las capturas son inventados.
 - Iconos de [Lucide](https://lucide.dev) (licencia ISC) y tipografía [Figtree](https://github.com/erikdkennedy/figtree) (licencia SIL OFL).
-- La reproducción usa [libVLC](https://www.videolan.org/vlc/libvlc.html) de la instalación de VLC del usuario; Nova IPTV no la incluye.
+- La reproducción usa [libVLC](https://www.videolan.org/vlc/libvlc.html) de la instalación de VLC del usuario; Ondalia no la incluye.
+- Las licencias de todas las bibliotecas que lleva la app están en [`docs/LICENCIAS-TERCEROS.md`](docs/LICENCIAS-TERCEROS.md).
+
+## Aviso legal / Legal notice
+
+Ondalia es solo un reproductor: no incluye, vende ni enlaza canales, películas ni series, y no tiene relación con ningún proveedor de IPTV. Úsalo solo con listas y cuentas que tengas derecho a ver; lo que reproduzcas es responsabilidad tuya y de tu proveedor. VLC es una marca de VideoLAN, y Ondalia no tiene relación con VideoLAN.
+
+Ondalia is only a player: it doesn't include, sell or link to any channels, movies or series, and it isn't affiliated with any IPTV provider. Only use it with playlists and accounts you have the right to watch; what you play is your and your provider's responsibility. VLC is a trademark of VideoLAN, and Ondalia isn't affiliated with VideoLAN.
+
+## Licencia / License
+
+Ondalia es software libre con licencia [MIT](LICENSE): puedes usarlo, copiarlo, modificarlo y compartirlo gratis, también en otros proyectos, siempre que conserves el aviso de copyright. Se ofrece tal cual, sin garantías.
+
+Ondalia is free software under the [MIT license](LICENSE): you can use, copy, modify and share it for free, including in other projects, as long as you keep the copyright notice. It comes as is, without warranty.

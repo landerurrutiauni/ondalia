@@ -1,5 +1,5 @@
 <!--
-  Nova IPTV. La página es transparente: la ventana pinta el fondo y el vídeo
+  Ondalia. La página es transparente: la ventana pinta el fondo y el vídeo
   (una ventana nativa de VLC) se ve por los huecos que deja el reproductor.
   Mientras el reproductor ocupa la ventana, el resto se oculta.
 -->

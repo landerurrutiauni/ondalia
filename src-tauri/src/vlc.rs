@@ -17,6 +17,23 @@ use crate::tr;
 
 type Instance = c_void;
 type Media = c_void;
+
+/// `libvlc_track_description_t`: lista enlazada de pistas de audio o
+/// subtítulos.
+#[repr(C)]
+struct TrackDescription {
+    id: c_int,
+    name: *mut c_char,
+    next: *mut TrackDescription,
+}
+
+/// Una pista de audio o de subtítulos tal como la nombra VLC
+/// («Pista 1 - [Español]»).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Track {
+    pub id: i32,
+    pub name: String,
+}
 type MediaPlayer = c_void;
 
 /// Funciones de libVLC 3 que se usan.
@@ -42,6 +59,13 @@ struct Api {
     video_set_key_input: unsafe extern "C" fn(*mut MediaPlayer, c_uint),
     audio_set_volume: unsafe extern "C" fn(*mut MediaPlayer, c_int) -> c_int,
     audio_set_mute: unsafe extern "C" fn(*mut MediaPlayer, c_int),
+    video_get_spu_description: unsafe extern "C" fn(*mut MediaPlayer) -> *mut TrackDescription,
+    video_get_spu: unsafe extern "C" fn(*mut MediaPlayer) -> c_int,
+    video_set_spu: unsafe extern "C" fn(*mut MediaPlayer, c_int) -> c_int,
+    audio_get_track_description: unsafe extern "C" fn(*mut MediaPlayer) -> *mut TrackDescription,
+    audio_get_track: unsafe extern "C" fn(*mut MediaPlayer) -> c_int,
+    audio_set_track: unsafe extern "C" fn(*mut MediaPlayer, c_int) -> c_int,
+    track_description_list_release: unsafe extern "C" fn(*mut TrackDescription),
 }
 
 /// libVLC cargada y una instancia lista para crear reproductores.
@@ -174,6 +198,13 @@ impl Engine {
             video_set_key_input: sym!("libvlc_video_set_key_input"),
             audio_set_volume: sym!("libvlc_audio_set_volume"),
             audio_set_mute: sym!("libvlc_audio_set_mute"),
+            video_get_spu_description: sym!("libvlc_video_get_spu_description"),
+            video_get_spu: sym!("libvlc_video_get_spu"),
+            video_set_spu: sym!("libvlc_video_set_spu"),
+            audio_get_track_description: sym!("libvlc_audio_get_track_description"),
+            audio_get_track: sym!("libvlc_audio_get_track"),
+            audio_set_track: sym!("libvlc_audio_set_track"),
+            track_description_list_release: sym!("libvlc_track_description_list_release"),
         };
 
         let version = unsafe { CStr::from_ptr((api.get_version)()) }
@@ -324,6 +355,56 @@ impl Player {
 
     pub fn seek(&self, ms: i64) {
         unsafe { (self.api().player_set_time)(self.mp, ms.max(0)) }
+    }
+
+    /// Copia y libera una lista de pistas de VLC. Se salta la entrada
+    /// «Desactivar» (id -1): la interfaz pone la suya.
+    fn read_tracks(&self, list: *mut TrackDescription) -> Vec<Track> {
+        let mut out = Vec::new();
+        let mut node = list;
+        while !node.is_null() {
+            let d = unsafe { &*node };
+            if d.id >= 0 {
+                let name = if d.name.is_null() {
+                    String::new()
+                } else {
+                    unsafe { CStr::from_ptr(d.name) }
+                        .to_string_lossy()
+                        .into_owned()
+                };
+                out.push(Track { id: d.id, name });
+            }
+            node = d.next;
+        }
+        if !list.is_null() {
+            unsafe { (self.api().track_description_list_release)(list) };
+        }
+        out
+    }
+
+    /// Pistas de subtítulos y la elegida (-1 si están desactivados).
+    pub fn subtitles(&self) -> (Vec<Track>, i32) {
+        let list = unsafe { (self.api().video_get_spu_description)(self.mp) };
+        let tracks = self.read_tracks(list);
+        let current = unsafe { (self.api().video_get_spu)(self.mp) };
+        (tracks, current)
+    }
+
+    /// Elige una pista de subtítulos; -1 los quita.
+    pub fn set_subtitle(&self, id: i32) {
+        unsafe { (self.api().video_set_spu)(self.mp, id) };
+    }
+
+    /// Pistas de audio (idiomas) y la que suena.
+    pub fn audio_tracks(&self) -> (Vec<Track>, i32) {
+        let list = unsafe { (self.api().audio_get_track_description)(self.mp) };
+        let tracks = self.read_tracks(list);
+        let current = unsafe { (self.api().audio_get_track)(self.mp) };
+        (tracks, current)
+    }
+
+    pub fn set_audio_track(&self, id: i32) {
+        unsafe { (self.api().audio_set_track)(self.mp, id) };
     }
 
     pub fn set_volume(&self, volume: u8, muted: bool) {

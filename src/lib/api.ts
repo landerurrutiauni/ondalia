@@ -130,6 +130,18 @@ export interface PlayerStatus {
   paused: boolean;
   buffering: boolean;
   itemId: string | null;
+  /** Subtítulos del vídeo y el elegido (-1: desactivados). */
+  subtitles: Track[];
+  subtitle: number;
+  /** Pistas de audio (idiomas) y la que suena. */
+  audioTracks: Track[];
+  audioTrack: number;
+}
+
+/** Pista de audio o subtítulos, con el nombre que le da VLC. */
+export interface Track {
+  id: number;
+  name: string;
 }
 
 export interface SourceForm {
@@ -194,6 +206,8 @@ export const api = {
   playerOpen: (req: PlayRequest) => invoke<void>('player_open', { req }),
   playerRect: (rect: Rect | null) => invoke<void>('player_rect', { rect }),
   playerPause: (paused: boolean) => invoke<void>('player_pause', { paused }),
+  playerSubtitle: (id: number) => invoke<void>('player_subtitle', { id }),
+  playerAudioTrack: (id: number) => invoke<void>('player_audio_track', { id }),
   playerSeek: (ms: number, relative: boolean) => invoke<void>('player_seek', { ms, relative }),
   playerVolume: (volume: number, muted: boolean) =>
     invoke<void>('player_volume', { volume, muted }),

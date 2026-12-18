@@ -50,6 +50,12 @@ pub struct Status {
     pub paused: bool,
     pub buffering: bool,
     pub item_id: Option<String>,
+    /// Subtítulos del vídeo y el elegido (-1: desactivados).
+    pub subtitles: Vec<vlc::Track>,
+    pub subtitle: i32,
+    /// Pistas de audio (idiomas) y la que suena.
+    pub audio_tracks: Vec<vlc::Track>,
+    pub audio_track: i32,
 }
 
 pub struct Session {
@@ -244,6 +250,14 @@ impl Session {
             .player
             .as_ref()
             .is_some_and(|p| p.state() == State::Buffering);
+        let (subtitles, subtitle) = self
+            .player
+            .as_ref()
+            .map_or((Vec::new(), -1), vlc::Player::subtitles);
+        let (audio_tracks, audio_track) = self
+            .player
+            .as_ref()
+            .map_or((Vec::new(), -1), vlc::Player::audio_tracks);
         let (phase, message, checking) = match &self.phase {
             Phase::Connecting => ("connecting", None, false),
             Phase::Playing => ("playing", None, false),
@@ -260,6 +274,22 @@ impl Session {
             paused: self.paused,
             buffering,
             item_id: self.media.item_id.clone(),
+            subtitles,
+            subtitle,
+            audio_tracks,
+            audio_track,
+        }
+    }
+
+    pub fn set_subtitle(&self, id: i32) {
+        if let Some(player) = &self.player {
+            player.set_subtitle(id);
+        }
+    }
+
+    pub fn set_audio_track(&self, id: i32) {
+        if let Some(player) = &self.player {
+            player.set_audio_track(id);
         }
     }
 

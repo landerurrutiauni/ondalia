@@ -135,6 +135,10 @@ const es = {
   'player.back10': 'Atrás 10 segundos',
   'player.fwd10': 'Adelante 10 segundos',
   'player.mute': 'Silenciar',
+  'player.tracks': 'Audio y subtítulos',
+  'player.audio': 'Audio',
+  'player.subtitles': 'Subtítulos',
+  'player.subtitlesOff': 'Desactivados',
   'player.unmute': 'Activar el sonido',
   'player.volume': 'Volumen',
   'player.fullscreen': 'Pantalla completa',
@@ -159,7 +163,7 @@ const es = {
   'welcome.body':
     'Añade tu lista M3U o tu cuenta Xtream Codes y tendrás tus canales, películas y series ordenados y listos para ver.',
   'welcome.cta': 'Añadir mi lista',
-  'welcome.note': 'Nova IPTV no incluye canales: reproduce las listas que tú añades.',
+  'welcome.note': 'Ondalia no incluye canales: reproduce las listas que tú añades.',
 
   'form.titleNew': 'Añadir lista',
   'form.titleEdit': 'Editar lista',
@@ -227,7 +231,7 @@ const es = {
   'settings.userAgentHint': 'Cámbiala solo si tu proveedor te lo pide.',
   'settings.reset': 'Restablecer',
   'settings.about': 'Acerca de',
-  'settings.version': 'Nova IPTV {v}',
+  'settings.version': 'Ondalia {v}',
   'settings.shortcuts': 'Atajos de teclado',
   'settings.done': 'Hecho',
 
@@ -236,6 +240,7 @@ const es = {
   'keys.updown': 'Volumen',
   'keys.m': 'Silenciar',
   'keys.f': 'Pantalla completa',
+  'keys.c': 'Subtítulos sí o no',
   'keys.pages': 'Canal anterior y siguiente',
   'keys.esc': 'Volver',
   'keys.slash': 'Buscar',
@@ -384,6 +389,10 @@ const en: Record<Key, string> = {
   'player.back10': 'Back 10 seconds',
   'player.fwd10': 'Forward 10 seconds',
   'player.mute': 'Mute',
+  'player.tracks': 'Audio and subtitles',
+  'player.audio': 'Audio',
+  'player.subtitles': 'Subtitles',
+  'player.subtitlesOff': 'Off',
   'player.unmute': 'Unmute',
   'player.volume': 'Volume',
   'player.fullscreen': 'Full screen',
@@ -408,7 +417,7 @@ const en: Record<Key, string> = {
   'welcome.body':
     'Add your M3U playlist or Xtream Codes account and get your channels, movies and series organised and ready to watch.',
   'welcome.cta': 'Add my list',
-  'welcome.note': "Nova IPTV doesn't include any channels: it plays the lists you add.",
+  'welcome.note': "Ondalia doesn't include any channels: it plays the lists you add.",
 
   'form.titleNew': 'Add list',
   'form.titleEdit': 'Edit list',
@@ -476,7 +485,7 @@ const en: Record<Key, string> = {
   'settings.userAgentHint': 'Change it only if your provider asks you to.',
   'settings.reset': 'Reset',
   'settings.about': 'About',
-  'settings.version': 'Nova IPTV {v}',
+  'settings.version': 'Ondalia {v}',
   'settings.shortcuts': 'Keyboard shortcuts',
   'settings.done': 'Done',
 
@@ -485,6 +494,7 @@ const en: Record<Key, string> = {
   'keys.updown': 'Volume',
   'keys.m': 'Mute',
   'keys.f': 'Full screen',
+  'keys.c': 'Subtitles on or off',
   'keys.pages': 'Previous and next channel',
   'keys.esc': 'Back',
   'keys.slash': 'Search',

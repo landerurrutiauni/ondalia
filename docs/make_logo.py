@@ -1,4 +1,4 @@
-"""Logo de Nova IPTV: un eclipse con «anillo de diamante».
+"""Logo de Ondalia: un eclipse con «anillo de diamante».
 
 Azulejo oscuro, un anillo violeta (la corona) alrededor de un disco negro y
 un destello blanco en la parte superior derecha del anillo.

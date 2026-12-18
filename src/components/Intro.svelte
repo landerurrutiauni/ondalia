@@ -1,4 +1,4 @@
-<!-- Presentación al abrir: el anillo se dibuja y aparece «nova». -->
+<!-- Presentación al abrir: el anillo se dibuja y aparece «ondalia». -->
 <script lang="ts">
   import Logo from './Logo.svelte';
 

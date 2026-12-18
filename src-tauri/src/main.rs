@@ -1,7 +1,7 @@
 // Sin consola en las compilaciones release de Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-//! Nova IPTV: la interfaz es una página web (Svelte, en `src/`) dentro de una
+//! Ondalia: la interfaz es una página web (Svelte, en `src/`) dentro de una
 //! ventana de Tauri, y todo lo demás está aquí en Rust: listas M3U y Xtream,
 //! configuración, favoritos y el reproductor de vídeo (libVLC).
 
@@ -49,7 +49,7 @@ fn install_panic_log() {
             {
                 let _ = writeln!(
                     f,
-                    "--- Nova IPTV {} (Unix {})\n{info}\n{}\n",
+                    "--- Ondalia {} (Unix {})\n{info}\n{}\n",
                     env!("CARGO_PKG_VERSION"),
                     util::now_unix(),
                     std::backtrace::Backtrace::force_capture()
@@ -133,12 +133,14 @@ fn main() {
             commands::player_pause,
             commands::player_seek,
             commands::player_volume,
+            commands::player_subtitle,
+            commands::player_audio_track,
             commands::player_close,
             commands::player_retry,
             commands::play_external,
         ])
         .build(tauri::generate_context!())
-        .expect("error al arrancar Nova IPTV")
+        .expect("error al arrancar Ondalia")
         .run(|app, event| {
             // Lo último que se ha sabido del reparto se guarda al salir.
             if let tauri::RunEvent::Exit = event

@@ -1,6 +1,6 @@
-# Sistema visual de Nova IPTV
+# Sistema visual de Ondalia
 
-Nova IPTV se parece a una plataforma de streaming: una sala oscura en la que mandan las portadas y el vídeo, y una interfaz que se aparta. Tres reglas lo resumen:
+Ondalia se parece a una plataforma de streaming: una sala oscura en la que mandan las portadas y el vídeo, y una interfaz que se aparta. Tres reglas lo resumen:
 
 1. **El contenido es el color.** La interfaz es negra, gris y blanca. Las portadas, los fondos y el vídeo ponen el resto.
 2. **Un solo acento, violeta, y poco.** Marca lo que está activo o en curso: el progreso, el foco del teclado, el canal seleccionado, el botón principal de la bienvenida. Nunca decora.
@@ -58,7 +58,7 @@ Encima del vídeo no se usa `backdrop-filter`: el vídeo es una ventana nativa a
 ## Movimiento
 
 - Transiciones de 150–250 ms con `cubic-bezier(0.2, 0.8, 0.2, 1)`.
-- Al abrir la app, el anillo del logo se dibuja y aparece «nova» (dura unos dos segundos).
+- Al abrir la app, el anillo del logo se dibuja y aparece «ondalia» (dura unos dos segundos).
 - Con «reducir movimiento» activado en Windows, la presentación se salta y las transiciones son instantáneas.
 
 ## Teclado
@@ -75,9 +75,10 @@ Todo se puede hacer con el teclado y el foco siempre se ve (anillo violeta claro
 | `↑` `↓` | Reproductor | Volumen |
 | `M` | Reproductor | Silenciar |
 | `F` | Reproductor | Pantalla completa |
+| `C` | Reproductor (con subtítulos) | Quitar o volver a poner los subtítulos |
 | `RePág` `AvPág` | Reproductor (directo) | Canal anterior o siguiente |
 | `Esc` | Cualquier sitio | Cerrar o volver |
 
 ## Logo
 
-Un anillo de eclipse violeta con un destello blanco arriba a la derecha, sobre un cuadrado oscuro. En la barra de navegación, el anillo hace de «o» en la palabra «nova». Se genera con [`make_logo.py`](make_logo.py).
+Un anillo de eclipse violeta con un destello blanco arriba a la derecha, sobre un cuadrado oscuro. En la barra de navegación, el anillo hace de «o», la primera letra de «ondalia». Se genera con [`make_logo.py`](make_logo.py).

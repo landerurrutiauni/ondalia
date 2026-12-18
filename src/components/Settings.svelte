@@ -32,6 +32,7 @@
     ['↑ ↓', 'keys.updown'],
     ['M', 'keys.m'],
     ['F', 'keys.f'],
+    ['C', 'keys.c'],
     ['RePág / AvPág', 'keys.pages'],
     ['Esc', 'keys.esc'],
     ['/', 'keys.slash'],

@@ -138,6 +138,12 @@ class AppState {
 
   playing = $state.raw<Playing | null>(null);
   layout = $state<Layout>('large');
+  /**
+   * Audio y subtítulos elegidos, para mantenerlos en el siguiente episodio o
+   * película mientras la app siga abierta. `subtitle`: `null` = sin
+   * subtítulos; `undefined` = lo que traiga el vídeo.
+   */
+  trackPrefs = $state<{ subtitle?: string | null; audio?: string }>({});
   status = $state.raw<PlayerStatus | null>(null);
   fullscreen = $state(false);
 
@@ -418,6 +424,10 @@ class AppState {
       paused: false,
       buffering: false,
       itemId: item.id,
+      subtitles: [],
+      subtitle: -1,
+      audioTracks: [],
+      audioTrack: -1,
     };
     try {
       await api.playerOpen(req);

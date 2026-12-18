@@ -807,6 +807,22 @@ pub fn player_seek(state: State<'_, AppState>, ms: i64, relative: bool) {
     }
 }
 
+/// Subtítulos: el id de una pista, o -1 para quitarlos.
+#[tauri::command]
+pub fn player_subtitle(state: State<'_, AppState>, id: i32) {
+    if let Some(s) = lock(&state.session).as_ref() {
+        s.set_subtitle(id);
+    }
+}
+
+/// Pista de audio (idioma).
+#[tauri::command]
+pub fn player_audio_track(state: State<'_, AppState>, id: i32) {
+    if let Some(s) = lock(&state.session).as_ref() {
+        s.set_audio_track(id);
+    }
+}
+
 #[tauri::command]
 pub fn player_volume(state: State<'_, AppState>, volume: u8, muted: bool) {
     let volume = volume.min(100);

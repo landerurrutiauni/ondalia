@@ -24,6 +24,8 @@
   import StatusLayer from './StatusLayer.svelte';
   import SeekBar from './SeekBar.svelte';
   import SkipIcon from './SkipIcon.svelte';
+  import TracksMenu from './TracksMenu.svelte';
+  import { trackLabels } from './tracks';
 
   const p = $derived(app.playing!);
   const s = $derived(app.status);
@@ -47,8 +49,52 @@
   $effect(() => {
     if (playing) untrack(wake);
   });
+  // Audio y subtítulos: el menú solo sale si hay algo que elegir.
+  let tracksOpen = $state(false);
+  const hasTracks = $derived((s?.subtitles.length ?? 0) > 0 || (s?.audioTracks.length ?? 0) > 1);
+
+  // Lo elegido en el vídeo anterior se aplica al siguiente, una vez por vídeo
+  // y en cuanto VLC dice qué pistas tiene.
+  let applied: object | null = null;
+  let lastSub = -1;
+  $effect(() => {
+    const st = s;
+    const cur = p;
+    if (!st || !playing || applied === cur) return;
+    if (st.subtitles.length === 0 && st.audioTracks.length === 0) return;
+    applied = cur;
+    const prefs = untrack(() => app.trackPrefs);
+    if (prefs.audio) {
+      const a = trackLabels(st.audioTracks).find((x) => x.label === prefs.audio);
+      if (a && a.id !== st.audioTrack) api.playerAudioTrack(a.id);
+    }
+    if (prefs.subtitle === null) {
+      if (st.subtitle >= 0) api.playerSubtitle(-1);
+    } else if (prefs.subtitle) {
+      const sub = trackLabels(st.subtitles).find((x) => x.label === prefs.subtitle);
+      if (sub && sub.id !== st.subtitle) api.playerSubtitle(sub.id);
+    }
+  });
+  $effect(() => {
+    if (s && s.subtitle >= 0) lastSub = s.subtitle;
+  });
+
+  /** Tecla C: quita los subtítulos o vuelve a poner los últimos. */
+  function toggleSubtitles() {
+    if (!s || s.subtitles.length === 0) return;
+    const labels = trackLabels(s.subtitles);
+    if (s.subtitle >= 0) {
+      app.trackPrefs.subtitle = null;
+      api.playerSubtitle(-1);
+    } else {
+      const next = labels.find((x) => x.id === lastSub) ?? labels[0];
+      app.trackPrefs.subtitle = next.label;
+      api.playerSubtitle(next.id);
+    }
+  }
+
   // En las capturas automáticas (modo de desarrollo) no se esconden.
-  const hideUi = $derived(idle && playing && !s?.paused && !app.init?.dev.play);
+  const hideUi = $derived(idle && playing && !s?.paused && !tracksOpen && !app.init?.dev.play);
 
   // Icono grande en el centro al pausar o saltar.
   let flash = $state<{ kind: 'play' | 'pause' | 'back' | 'fwd'; n: number } | null>(null);
@@ -76,6 +122,10 @@
   let clickTimer = 0;
   function clickVideo() {
     clearTimeout(clickTimer);
+    if (tracksOpen) {
+      tracksOpen = false;
+      return;
+    }
     clickTimer = window.setTimeout(togglePause, 260);
   }
   function dblVideo() {
@@ -119,6 +169,10 @@
       case 'F':
         app.setFullscreen(!app.fullscreen);
         break;
+      case 'c':
+      case 'C':
+        toggleSubtitles();
+        break;
       case 'PageUp':
         e.preventDefault();
         app.zap(-1);
@@ -129,7 +183,8 @@
         break;
       case 'Escape':
         e.preventDefault();
-        app.back();
+        if (tracksOpen) tracksOpen = false;
+        else app.back();
         break;
     }
   }
@@ -224,6 +279,9 @@
           <button class="icon-btn" onclick={() => app.playNextEpisode()} aria-label={t('player.nextEpisode')} title={t('player.nextEpisode')}>
             <SkipForward size={30} fill="currentColor" />
           </button>
+        {/if}
+        {#if hasTracks}
+          <TracksMenu bind:open={tracksOpen} />
         {/if}
         {#if live && app.view === 'live'}
           <button class="icon-btn" onclick={() => (app.fullscreen ? app.setFullscreen(false).then(() => (app.layout = 'mini')) : (app.layout = 'mini'))} aria-label={t('player.small')} title={t('player.small')}>
