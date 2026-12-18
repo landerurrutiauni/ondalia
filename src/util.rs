@@ -33,6 +33,49 @@ pub fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// Convierte a texto lo que devuelve un proveedor o un fichero `.m3u`.
+///
+/// Muchos paneles y listas no están en UTF-8 sino en Windows-1252 (Latin-1),
+/// y un solo «ú» así codificado hacía fallar la carga entera. Aquí se acepta
+/// UTF-8 y cada byte suelto que no lo sea se interpreta como Windows-1252.
+/// También se reconocen UTF-16 con BOM (el «Unicode» del Bloc de notas) y se
+/// quita la marca BOM de UTF-8.
+pub fn decode_text(bytes: &[u8]) -> String {
+    if let Some(rest) = bytes.strip_prefix(b"\xFF\xFE") {
+        return decode_utf16(rest, u16::from_le_bytes);
+    }
+    if let Some(rest) = bytes.strip_prefix(b"\xFE\xFF") {
+        return decode_utf16(rest, u16::from_be_bytes);
+    }
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    let mut out = String::with_capacity(bytes.len());
+    for chunk in bytes.utf8_chunks() {
+        out.push_str(chunk.valid());
+        out.extend(chunk.invalid().iter().map(|&b| windows_1252(b)));
+    }
+    out
+}
+
+fn decode_utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {
+    let units = bytes.as_chunks::<2>().0.iter().map(|&pair| unit(pair));
+    char::decode_utf16(units)
+        .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
+        .collect()
+}
+
+fn windows_1252(b: u8) -> char {
+    // 0x80-0x9F son los únicos que difieren de Latin-1.
+    const HIGH: [char; 32] = [
+        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8D}', 'Ž',
+        '\u{8F}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9D}',
+        'ž', 'Ÿ',
+    ];
+    match b {
+        0x80..=0x9F => HIGH[usize::from(b - 0x80)],
+        _ => char::from(b),
+    }
+}
+
 /// Codifica un segmento de ruta (usuario/contraseña en URLs de Xtream).
 pub fn percent_encode_segment(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -104,6 +147,40 @@ pub fn unix_to_date(ts: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn decodes_utf8_and_windows_1252() {
+        assert_eq!(decode_text("Fútbol España".as_bytes()), "Fútbol España");
+        // Mismo texto en Windows-1252, como lo sirven muchos paneles.
+        assert_eq!(decode_text(b"F\xfatbol Espa\xf1a \x80"), "Fútbol España €");
+        // Mezcla: UTF-8 válido con un byte suelto en Latin-1.
+        assert_eq!(
+            decode_text(
+                "Canal ñ "
+                    .as_bytes()
+                    .iter()
+                    .chain(b"\xe9")
+                    .copied()
+                    .collect::<Vec<_>>()
+                    .as_slice()
+            ),
+            "Canal ñ é"
+        );
+        assert_eq!(decode_text(b"\xEF\xBB\xBF#EXTM3U"), "#EXTM3U");
+    }
+
+    #[test]
+    fn decodes_utf16_with_bom() {
+        let le: Vec<u8> = [0xFF, 0xFE]
+            .into_iter()
+            .chain("#EXTM3U ñ".encode_utf16().flat_map(u16::to_le_bytes))
+            .collect();
+        assert_eq!(decode_text(&le), "#EXTM3U ñ");
+        let be: Vec<u8> = [0xFE, 0xFF]
+            .into_iter()
+            .chain("Sí".encode_utf16().flat_map(u16::to_be_bytes))
+            .collect();
+        assert_eq!(decode_text(&be), "Sí");
+    }
 
     #[test]
     fn decode() {

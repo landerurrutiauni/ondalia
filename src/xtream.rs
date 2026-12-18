@@ -91,11 +91,11 @@ impl Creds {
         }
         query.extend_from_slice(extra);
         let body = net::get_text_query(agent, &url, &query)?;
-        serde_json::from_str(&body).map_err(|e| {
-            format!(
-                "El servidor no devolvió JSON válido ({}): {e}",
-                action.unwrap_or("login")
-            )
+        parse_json(&body).ok_or_else(|| match action {
+            None => "La dirección no parece un servidor Xtream Codes: no responde con los datos \
+                     de la cuenta. Revisa el servidor y el puerto."
+                .to_owned(),
+            Some(a) => format!("El servidor devolvió una respuesta que no se entiende ({a})."),
         })
     }
 
@@ -157,6 +157,35 @@ fn text(v: &Value) -> String {
     }
 }
 
+/// Algunos paneles responden vacío cuando no hay nada que listar, o anteponen
+/// avisos de PHP al JSON. Una respuesta vacía cuenta como `null`.
+fn parse_json(body: &str) -> Option<Value> {
+    let body = body.trim();
+    if body.is_empty() {
+        return Some(Value::Null);
+    }
+    serde_json::from_str(body).ok().or_else(|| {
+        let start = body.find(['{', '['])?;
+        serde_json::from_str(&body[start..]).ok()
+    })
+}
+
+/// Elementos de una lista, venga como array o como objeto `{"0": {..}, ..}`
+/// (los dos formatos aparecen según el panel).
+fn entries(v: &Value) -> Vec<&Value> {
+    match v {
+        Value::Array(a) => a.iter().collect(),
+        Value::Object(m) => {
+            // serde_json ordena las claves como texto ("0", "1", "10", "2"…);
+            // se recupera el orden del panel ordenando por número.
+            let mut pairs: Vec<_> = m.iter().filter(|(_, e)| e.is_object()).collect();
+            pairs.sort_by_key(|(k, _)| k.parse::<u64>().ok());
+            pairs.into_iter().map(|(_, e)| e).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
 fn non_empty(v: &Value) -> Option<String> {
     Some(text(v)).filter(|s| !s.is_empty())
 }
@@ -164,7 +193,7 @@ fn non_empty(v: &Value) -> Option<String> {
 fn categories(v: &Value) -> (HashMap<String, String>, Vec<String>) {
     let mut map = HashMap::new();
     let mut order = Vec::new();
-    for c in v.as_array().into_iter().flatten() {
+    for c in entries(v) {
         let id = text(&c["category_id"]);
         let name = text(&c["category_name"]);
         if !name.is_empty() {
@@ -180,7 +209,7 @@ pub fn load(agent: &Agent, creds: &Creds) -> Result<Loaded, String> {
     let login = creds.api(agent, None, &[])?;
     let info = &login["user_info"];
     if info.is_null() || text(&info["auth"]) == "0" {
-        return Err("Usuario o contraseña incorrectos.".into());
+        return Err("Usuario o contraseña incorrectos, o la suscripción no está activa.".into());
     }
     let account = Account {
         status: non_empty(&info["status"]).unwrap_or_else(|| "?".into()),
@@ -221,7 +250,7 @@ pub fn load(agent: &Agent, creds: &Creds) -> Result<Loaded, String> {
             }
         };
 
-        for entry in list.as_array().into_iter().flatten() {
+        for entry in entries(&list) {
             let group = cat_map
                 .get(&text(&entry["category_id"]))
                 .cloned()
@@ -292,7 +321,7 @@ pub fn series_info(agent: &Agent, creds: &Creds, series_id: &str) -> Result<Vec<
     match &v["episodes"] {
         Value::Object(map) => {
             for (season, eps) in map {
-                for ep in eps.as_array().into_iter().flatten() {
+                for ep in entries(eps) {
                     push(season.clone(), ep);
                 }
             }
@@ -359,10 +388,8 @@ pub fn short_epg(agent: &Agent, creds: &Creds, stream_id: &str) -> Result<Vec<Ep
         Some("get_short_epg"),
         &[("stream_id", stream_id), ("limit", "6")],
     )?;
-    let entries = v["epg_listings"]
-        .as_array()
+    let listings = entries(&v["epg_listings"])
         .into_iter()
-        .flatten()
         .map(|l| EpgEntry {
             start: hour(&text(&l["start"])),
             end: hour(&non_empty(&l["end"]).unwrap_or_else(|| text(&l["stop"]))),
@@ -372,7 +399,7 @@ pub fn short_epg(agent: &Agent, creds: &Creds, stream_id: &str) -> Result<Vec<Ep
             description: decode_b64(&text(&l["description"])),
         })
         .collect();
-    Ok(entries)
+    Ok(listings)
 }
 
 /// "2024-05-01 21:30:00" -> "21:30"
@@ -396,6 +423,21 @@ fn decode_b64(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tolerates_panel_quirks() {
+        // Vacío = nada que listar.
+        assert_eq!(parse_json("  "), Some(Value::Null));
+        // Avisos de PHP delante del JSON.
+        let v = parse_json("<b>Notice</b>: x\n[{\"category_id\":\"1\"}]").unwrap();
+        assert_eq!(entries(&v).len(), 1);
+        // Listas como objeto indexado.
+        let v = parse_json(r#"{"0":{"name":"A"},"10":{"name":"C"},"2":{"name":"B"}}"#).unwrap();
+        let names: Vec<_> = entries(&v).iter().map(|e| text(&e["name"])).collect();
+        assert_eq!(names, ["A", "B", "C"]);
+        // Una página web no es JSON.
+        assert_eq!(parse_json("<html><body>Hola</body></html>"), None);
+    }
 
     #[test]
     fn normalizes_server() {

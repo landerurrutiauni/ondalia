@@ -14,7 +14,7 @@ use crate::icons::{self, Icon};
 use crate::model::{Item, Kind, Library, StreamHeaders};
 use crate::player::{self, Detected, PlayerChoice};
 use crate::theme::{self, Palette};
-use crate::util::{fold, now_unix, thousands};
+use crate::util::{decode_text, fold, now_unix, thousands};
 use crate::widgets::{self, CONTROL_H, Tone};
 use crate::xtream::{self, Account, Creds, EpgEntry, Season};
 use crate::{m3u, net};
@@ -85,7 +85,7 @@ impl Default for Settings {
             active: None,
             player: PlayerChoice::Auto,
             player_path: String::new(),
-            user_agent: format!("iptv-rs/{}", env!("CARGO_PKG_VERSION")),
+            user_agent: net::DEFAULT_USER_AGENT.to_owned(),
             favorites: HashMap::new(),
             dark: true,
             show_logos: true,
@@ -261,6 +261,11 @@ impl IptvApp {
         }
         theme::apply(&cc.egui_ctx, s.dark);
 
+        // La 0.1.0 usaba «iptv-rs/x.y.z», que algunos proveedores rechazan.
+        if s.user_agent.trim().is_empty() || s.user_agent.starts_with("iptv-rs/") {
+            s.user_agent = net::DEFAULT_USER_AGENT.to_owned();
+        }
+
         if s.active
             .as_ref()
             .is_none_or(|id| !s.sources.iter().any(|x| &x.id == id))
@@ -339,7 +344,7 @@ impl IptvApp {
         let ctx = ctx.clone();
         let ua = self.s.user_agent.clone();
         std::thread::spawn(move || {
-            let result = load_source(&src, &ua);
+            let result = guarded(|| load_source(&src, &ua));
             let _ = tx.send(Msg::Loaded { generation, result });
             ctx.request_repaint();
         });
@@ -459,7 +464,7 @@ impl IptvApp {
                     data: None,
                 });
                 std::thread::spawn(move || {
-                    let result = xtream::series_info(&net::agent(&ua), &creds, &xid);
+                    let result = guarded(|| xtream::series_info(&net::agent(&ua), &creds, &xid));
                     let _ = tx.send(Msg::Series { item_id, result });
                     ctx.request_repaint();
                 });
@@ -470,7 +475,7 @@ impl IptvApp {
                     data: None,
                 });
                 std::thread::spawn(move || {
-                    let result = xtream::short_epg(&net::agent(&ua), &creds, &xid);
+                    let result = guarded(|| xtream::short_epg(&net::agent(&ua), &creds, &xid));
                     let _ = tx.send(Msg::Epg { item_id, result });
                     ctx.request_repaint();
                 });
@@ -661,11 +666,15 @@ fn load_source(src: &Source, user_agent: &str) -> Result<Loaded, String> {
             } else {
                 let bytes =
                     std::fs::read(loc).map_err(|e| format!("No se pudo abrir «{loc}»: {e}"))?;
-                String::from_utf8_lossy(&bytes).into_owned()
+                decode_text(&bytes)
             };
+            // Una M3U nunca empieza por «<» (página web) ni por «{»/«[» (JSON).
+            if text.trim_start().starts_with(['<', '{', '[']) {
+                return Err(not_a_playlist(&text));
+            }
             let playlist = m3u::parse(&text);
             if playlist.items.is_empty() {
-                return Err("La lista no contiene canales. ¿Es un fichero M3U válido?".into());
+                return Err(not_a_playlist(&text));
             }
             Ok(Loaded {
                 library: Library::build(playlist.items, Default::default()),
@@ -683,6 +692,37 @@ fn load_source(src: &Source, user_agent: &str) -> Result<Loaded, String> {
             })
         }
     }
+}
+
+/// Explica por qué un enlace no devolvió canales, según lo que devolvió.
+fn not_a_playlist(text: &str) -> String {
+    let start = text.trim_start();
+    let lower: String = start.chars().take(200).collect::<String>().to_lowercase();
+    if start.is_empty() {
+        "El enlace no devolvió nada. Comprueba que la suscripción siga activa.".into()
+    } else if lower.starts_with('<') || lower.contains("<html") {
+        "El enlace abre una página web, no una lista M3U. Revisa el enlace.".into()
+    } else if lower.starts_with('{') || lower.starts_with('[') {
+        "El enlace devuelve datos de un servidor, no una lista M3U. Si tienes usuario y \
+         contraseña, añádela como cuenta Xtream Codes."
+            .into()
+    } else {
+        "La lista no contiene canales. ¿Es un fichero M3U válido?".into()
+    }
+}
+
+/// Ejecuta trabajo de fondo sin dejar la interfaz esperando para siempre:
+/// si algo entra en pánico, se convierte en un error visible.
+fn guarded<T>(work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|_| {
+        Err(match crate::error_log() {
+            Some(path) => format!(
+                "Error inesperado al leer la fuente. Los detalles están en {}.",
+                path.display()
+            ),
+            None => "Error inesperado al leer la fuente.".into(),
+        })
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -2243,11 +2283,15 @@ impl IptvApp {
                 ui.add_space(20.0);
                 widgets::section_label(ui, "Red", p);
                 widgets::field_label(ui, "User-Agent", p);
-                ui.add(widgets::text_field(&mut self.s.user_agent, "", p));
+                ui.add(widgets::text_field(
+                    &mut self.s.user_agent,
+                    net::DEFAULT_USER_AGENT,
+                    p,
+                ));
                 ui.add_space(2.0);
                 widgets::help_text(
                     ui,
-                    "Algunos proveedores solo aceptan ciertos User-Agent. Se aplica al recargar la fuente.",
+                    "Algunos proveedores solo aceptan ciertos User-Agent. Vacío usa el de VLC. Se aplica al recargar la fuente.",
                     p,
                 );
 
@@ -2746,6 +2790,14 @@ mod tests {
         assert_eq!(summary([1, 0, 0]), "1 canal");
         assert_eq!(summary([0, 3, 1]), "3 películas y 1 serie");
         assert_eq!(summary([0, 0, 0]), "la lista está vacía");
+    }
+
+    #[test]
+    fn explains_links_that_are_not_playlists() {
+        assert!(not_a_playlist("").contains("no devolvió nada"));
+        assert!(not_a_playlist("\n<!DOCTYPE html><html>").contains("página web"));
+        assert!(not_a_playlist(r#"{"user_info":{}}"#).contains("Xtream Codes"));
+        assert!(not_a_playlist("hola").contains("no contiene canales"));
     }
 
     #[test]

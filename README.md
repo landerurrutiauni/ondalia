@@ -57,6 +57,13 @@ git push origin v0.1.0
 
 Para probar sin proveedor, abre la lista de ejemplo [`examples/demo.m3u`](examples/demo.m3u). Sus canales son ficticios y no reproducen nada.
 
+### Si una fuente no carga
+
+- El mensaje de error dice qué ha fallado: servidor no encontrado, acceso rechazado, enlace que abre una página web…
+- Algunos proveedores solo aceptan ciertos programas. La app se identifica como VLC; puedes cambiarlo en **Ajustes → User-Agent**.
+- Si el enlace funciona en otros dispositivos pero aquí dice que no encuentra el servidor, puede que tu operador lo bloquee.
+- Los errores inesperados se guardan en `%APPDATA%\iptv-rs\data\errores.log`.
+
 ## Desarrollo
 
 ```powershell

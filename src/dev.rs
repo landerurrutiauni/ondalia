@@ -31,8 +31,9 @@ impl DevOptions {
         }
     }
 
+    /// En modo de desarrollo no se guarda la configuración del usuario.
     pub fn active(&self) -> bool {
-        self.demo.is_some() || self.screenshot.is_some()
+        self.demo.is_some() || self.screenshot.is_some() || self.view.is_some()
     }
 }
 
