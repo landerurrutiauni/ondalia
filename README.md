@@ -62,6 +62,12 @@ La ficha de una serie muestra sus temporadas y episodios. Al acabar un episodio,
 
 ![Ficha de una serie con sus episodios](docs/captura-ficha.jpg)
 
+### Filtrar y ordenar
+
+En **Películas** y **Series**, el botón **Filtros** deja quedarte con un género, una década, una valoración mínima o un actor o director, y ordenar por lo añadido hace poco, lo más nuevo, lo mejor valorado o de la A a la Z. Solo aparece lo que trae tu lista. En la ficha de un título, pulsa el nombre de un actor para ver todo lo suyo.
+
+Con una cuenta Xtream, el reparto de las películas solo viene en la ficha de cada una. La primera vez, **Revisar todas** lo descarga en segundo plano; queda guardado y después solo se piden las películas nuevas.
+
 ### Buscar
 
 Pulsa la lupa o la tecla `/` y escribe. No hace falta poner tildes: «espana» encuentra «España».
@@ -120,6 +126,7 @@ The app starts in your Windows language. Change it at any time in **Settings →
 
 - Browse **Home**, **Live TV**, **Movies**, **Series** and **My List**. Click a cover for its details, or **+** to save it to My List.
 - In **Live TV**, a click plays the channel in the side panel with what's on now and next. Double-click, or **Watch big**, to fill the window.
+- In **Movies** and **Series**, **Filters** narrows by genre, decade, minimum rating or an actor or director, and sorts by recently added, newest, top rated or A to Z. Click an actor's name on a title's page to see everything they're in. With Xtream accounts, movie casts only come one movie at a time: **Check them all** downloads them once and keeps them.
 - Press `/` or the magnifier to search. Accents don't matter.
 - If a channel fails, the player tells you why and lets you **Try again** or open it in another player.
 

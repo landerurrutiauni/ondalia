@@ -11,11 +11,14 @@ import {
   type Item,
   type Kind,
   type PlayerStatus,
+  type People,
   type PlayRequest,
   type Season,
   type Source,
 } from './api';
 import { i18n, systemLang, t, type LangSetting } from './i18n.svelte';
+import { NO_FILTERS, type Filters } from './filters';
+import { fold } from './text';
 
 export type View = 'home' | 'live' | 'movies' | 'series' | 'mylist' | 'search';
 export type Layout = 'mini' | 'large';
@@ -49,9 +52,7 @@ export interface Playing {
 
 export const KINDS: Kind[] = ['live', 'movie', 'series'];
 
-export function fold(s: string): string {
-  return s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
-}
+export { fold };
 
 export function itemName(it: Item): string {
   return it.name || t('untitled');
@@ -117,6 +118,12 @@ class AppState {
   scrolled = $state(false);
   /** Categoría abierta en Películas / Series (null: filas por categoría). */
   category = $state<Record<Kind, string | null>>({ live: null, movie: null, series: null });
+  filters = $state<Record<'movie' | 'series', Filters>>({ movie: { ...NO_FILTERS }, series: { ...NO_FILTERS } });
+  /** Reparto de las películas de Xtream que ya se conoce, por id. */
+  people = $state.raw<Record<string, People>>({});
+  /** Descarga del reparto en curso: cuántas películas van de cuántas. */
+  peopleScan = $state<{ done: number; total: number } | null>(null);
+  private scanSeq = 0;
 
   loading = $state(false);
   loadError = $state<string | null>(null);
@@ -233,6 +240,13 @@ class AppState {
       if (seq !== loadSeq) return;
       this.lib = buildLibrary(data);
       for (const f of data.favorites) this.favorites.add(f);
+      this.people = {};
+      if (this.activeSource?.kind === 'xtream') {
+        api
+          .peopleKnown()
+          .then((p) => seq === loadSeq && (this.people = p))
+          .catch(() => {});
+      }
     } catch (e) {
       if (seq !== loadSeq) return;
       this.loadError = errorText(e);
@@ -245,14 +259,62 @@ class AppState {
     if (this.activeId) this.loadLibrary(this.activeId);
   }
 
+  // ---- reparto de las películas -----------------------------------------
+  // La lista de películas de Xtream no trae actores ni directores: se piden
+  // ficha a ficha, en tandas, y el programa los guarda para la próxima vez.
+
+  /** Películas de las que aún no se sabe el reparto. */
+  peopleUnknown(): Item[] {
+    if (this.activeSource?.kind !== 'xtream' || !this.lib) return [];
+    return this.lib.byKind.movie.filter((it) => !it.cast && !it.director && !(it.id in this.people));
+  }
+
+  async scanPeople() {
+    const seq = ++this.scanSeq;
+    const todo = this.peopleUnknown().map((it) => it.id);
+    const CHUNK = 30;
+    this.peopleScan = { done: 0, total: todo.length };
+    for (let i = 0; i < todo.length; i += CHUNK) {
+      const last = i + CHUNK >= todo.length;
+      try {
+        const found = await api.peopleFetch(todo.slice(i, i + CHUNK), last);
+        if (seq !== this.scanSeq) return;
+        this.people = { ...this.people, ...found };
+      } catch {
+        if (seq !== this.scanSeq) return;
+      }
+      this.peopleScan = { done: Math.min(i + CHUNK, todo.length), total: todo.length };
+    }
+    if (seq === this.scanSeq) this.peopleScan = null;
+  }
+
+  stopPeopleScan() {
+    this.scanSeq++;
+    this.peopleScan = null;
+  }
+
+  /** Lo que trae una ficha abierta también cuenta. */
+  notePeople(id: string, p: People) {
+    if (!(id in this.people)) this.people = { ...this.people, [id]: p };
+  }
+
+  /** Películas o series en las que sale esta persona. */
+  showPerson(kind: 'movie' | 'series', name: string) {
+    this.detail = null;
+    this.go(kind === 'movie' ? 'movies' : 'series');
+    this.filters = { ...this.filters, [kind]: { ...NO_FILTERS, person: fold(name.trim()) } };
+  }
+
   async selectSource(id: string) {
     if (id === this.activeId && this.lib) return;
     this.closePlayer();
+    this.stopPeopleScan();
     this.detail = null;
     this.activeId = id;
     this.view = 'home';
     this.search = '';
     this.category = { live: null, movie: null, series: null };
+    this.filters = { movie: { ...NO_FILTERS }, series: { ...NO_FILTERS } };
     await api.setActiveSource(id);
     await this.loadLibrary(id);
   }
@@ -309,7 +371,9 @@ class AppState {
     if (view !== 'search') this.search = '';
     if (view !== 'live' && this.playing && this.layout === 'mini') this.closePlayer();
     if (view === 'movies' || view === 'series') {
-      this.category = { ...this.category, [view === 'movies' ? 'movie' : 'series']: null };
+      const kind = view === 'movies' ? 'movie' : 'series';
+      this.category = { ...this.category, [kind]: null };
+      this.filters = { ...this.filters, [kind]: { ...NO_FILTERS } };
     }
   }
 

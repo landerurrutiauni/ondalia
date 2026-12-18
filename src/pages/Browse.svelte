@@ -2,8 +2,11 @@
 <script lang="ts">
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+  import X from '@lucide/svelte/icons/x';
   import { app, groupName } from '../lib/store.svelte';
-  import { t, tn } from '../lib/i18n.svelte';
+  import { i18n, t, tn } from '../lib/i18n.svelte';
+  import { NO_FILTERS, applyFilters, facets, isActive, type Filters } from '../lib/filters';
+  import FilterPanel, { type PeopleScan } from '../components/FilterPanel.svelte';
   import Billboard from '../components/Billboard.svelte';
   import Row from '../components/Row.svelte';
   import Grid from '../components/Grid.svelte';
@@ -17,13 +20,74 @@
   const selected = $derived(app.category[kind]);
   const current = $derived(selected === null ? null : groups.find((g) => g.name === selected) ?? null);
 
+  // Filtros: se aplican sobre la categoría elegida (o sobre todo).
+  const filters = $derived(app.filters[kind]);
+  const filtering = $derived(isActive(filters));
+  const base = $derived(current ? current.items : lib.byKind[kind]);
+  const available = $derived(facets(base, app.people));
+  const collator = $derived(new Intl.Collator(i18n.lang, { numeric: true, sensitivity: 'base' }));
+  const results = $derived(filtering ? applyFilters(base, filters, collator, app.people) : base);
+
+  // Reparto de las películas de Xtream: cuántas faltan por revisar.
+  const unknown = $derived(kind === 'movie' ? app.peopleUnknown().length : 0);
+  const scan = $derived<PeopleScan | null>(
+    kind === 'movie' && (unknown > 0 || app.peopleScan)
+      ? {
+          unknown,
+          running: app.peopleScan,
+          start: () => app.scanPeople(),
+          stop: () => app.stopPeopleScan(),
+        }
+      : null,
+  );
+
+  const SORT_TEXT = {
+    list: 'sort.list',
+    added: 'sort.added',
+    year: 'sort.year',
+    rating: 'sort.rating',
+    name: 'sort.name',
+  } as const;
+
+  // Lo que está filtrado, para mostrarlo como etiquetas que se pueden quitar.
+  const chips = $derived.by(() => {
+    const out: { label: string; clear: Partial<Filters> }[] = [];
+    if (filters.genre !== null) {
+      const g = available.genres.find((x) => x.key === filters.genre);
+      out.push({ label: g?.label ?? filters.genre, clear: { genre: null } });
+    }
+    if (filters.decade !== null) out.push({ label: t('filters.decade', { d: String(filters.decade) }), clear: { decade: null } });
+    if (filters.rating !== null) out.push({ label: t('filters.ratingMin', { n: String(filters.rating) }), clear: { rating: null } });
+    if (filters.person !== null) {
+      const p = available.people.find((x) => x.key === filters.person);
+      out.push({ label: p?.label ?? filters.person, clear: { person: null } });
+    }
+    if (filters.sort !== 'list') out.push({ label: t(SORT_TEXT[filters.sort]), clear: { sort: 'list' } });
+    return out;
+  });
+
   let open = $state(false);
+  let filtersOpen = $state(false);
   let picker = $state<HTMLDivElement>();
+
+  function top() {
+    document.querySelector('main')?.scrollTo({ top: 0 });
+  }
 
   function choose(name: string | null) {
     open = false;
     app.category = { ...app.category, [kind]: name };
-    document.querySelector('main')?.scrollTo({ top: 0 });
+    top();
+  }
+
+  function setFilters(f: Filters) {
+    app.filters = { ...app.filters, [kind]: f };
+    top();
+  }
+
+  function backToRows() {
+    app.filters = { ...app.filters, [kind]: { ...NO_FILTERS } };
+    choose(null);
   }
 
   function outside(e: MouseEvent) {
@@ -54,17 +118,45 @@
 
 {#if lib.byKind[kind].length === 0}
   <Empty title={t('browse.empty', { what: t(kind === 'movie' ? 'what.movie' : 'what.series') })} body={t('browse.emptyHint')} />
-{:else if current}
+{:else if current || filtering}
   <div class="grid-page">
     <div class="head">
-      <button class="back" onclick={() => choose(null)} aria-label={t('browse.back', { page: pageTitle })}>
+      <button class="back" onclick={backToRows} aria-label={t('browse.back', { page: pageTitle })}>
         <ArrowLeft size={22} />
       </button>
       <span class="crumb">{pageTitle}</span>
       {@render categoryPicker()}
-      <span class="count">{tn(kind === 'movie' ? 'count.movie' : 'count.series', current.items.length)}</span>
+      <FilterPanel facets={available} {filters} onchange={setFilters} {scan} bind:open={filtersOpen} />
+      <span class="count">{tn(kind === 'movie' ? 'count.movie' : 'count.series', results.length)}</span>
     </div>
-    <Grid items={current.items} variant="poster" />
+    {#if chips.length > 0}
+      <div class="active">
+        {#each chips as c (c.label)}
+          <button class="chip" onclick={() => setFilters({ ...filters, ...c.clear })} aria-label={t('filters.remove', { name: c.label })}>
+            {c.label}
+            <X size={15} />
+          </button>
+        {/each}
+        <button class="clear" onclick={() => setFilters({ ...NO_FILTERS })}>{t('filters.clear')}</button>
+      </div>
+    {/if}
+    {#if filters.person !== null && scan}
+      <div class="more" role="status">
+        {#if scan.running}
+          <span>{t('filters.scanning', { done: scan.running.done.toLocaleString(i18n.lang), total: scan.running.total.toLocaleString(i18n.lang) })}</span>
+        {:else}
+          <span>{t('filters.scanMore', { n: scan.unknown.toLocaleString(i18n.lang) })}</span>
+          <button class="btn secondary small" onclick={scan.start}>{t('filters.scanStart')}</button>
+        {/if}
+      </div>
+    {/if}
+    {#if results.length > 0}
+      <Grid items={results} variant="poster" />
+    {:else}
+      <Empty title={t('filters.none')} body={t('filters.noneHint')}>
+        <button class="btn secondary" onclick={() => setFilters({ ...NO_FILTERS })}>{t('filters.clear')}</button>
+      </Empty>
+    {/if}
   </div>
 {:else}
   <div class="hero">
@@ -72,6 +164,7 @@
     <div class="head floating">
       <h1>{pageTitle}</h1>
       {@render categoryPicker()}
+      <FilterPanel facets={available} {filters} onchange={setFilters} {scan} bind:open={filtersOpen} />
     </div>
   </div>
   <div class="rows">
@@ -123,6 +216,47 @@
   .count {
     color: var(--text-3);
     font-size: 0.95rem;
+  }
+
+  .active {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: -12px var(--pad-x) 24px;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 10px 0 13px;
+    border-radius: 15px;
+    background: rgba(255, 255, 255, 0.12);
+    font-size: 0.87rem;
+    font-weight: 600;
+  }
+  .chip:hover {
+    background: rgba(255, 255, 255, 0.2);
+  }
+  .more {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 16px;
+    margin: -8px var(--pad-x) 24px;
+    font-size: 0.9rem;
+    color: var(--text-2);
+  }
+  .clear {
+    margin-left: 6px;
+    font-size: 0.87rem;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .clear:hover {
+    color: #fff;
+    text-decoration: underline;
   }
 
   .picker {

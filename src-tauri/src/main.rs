@@ -12,6 +12,7 @@ mod library;
 mod m3u;
 mod model;
 mod net;
+mod people;
 mod playback;
 mod player;
 mod settings;
@@ -124,6 +125,8 @@ fn main() {
             commands::toggle_favorite,
             commands::series_info,
             commands::vod_info,
+            commands::people_known,
+            commands::people_fetch,
             commands::short_epg,
             commands::player_open,
             commands::player_rect,
@@ -134,6 +137,14 @@ fn main() {
             commands::player_retry,
             commands::play_external,
         ])
-        .run(tauri::generate_context!())
-        .expect("error al arrancar Nova IPTV");
+        .build(tauri::generate_context!())
+        .expect("error al arrancar Nova IPTV")
+        .run(|app, event| {
+            // Lo último que se ha sabido del reparto se guarda al salir.
+            if let tauri::RunEvent::Exit = event
+                && let Some(cache) = lock(&app.state::<AppState>().people).as_mut()
+            {
+                cache.save(true);
+            }
+        });
 }

@@ -18,10 +18,21 @@ export interface Item {
   year?: string;
   genre?: string;
   backdrop?: string;
+  /** Cuándo se añadió al servidor (Xtream, segundos Unix). */
+  added?: number;
+  /** Reparto y dirección («Ana, Luis»), si la lista los trae. */
+  cast?: string;
+  director?: string;
   /** Canal con guía de programación. */
   epg?: boolean;
   /** Serie con temporadas que hay que pedir. */
   episodes?: boolean;
+}
+
+/** Reparto de una película (de su ficha). */
+export interface People {
+  cast?: string;
+  director?: string;
 }
 
 export interface Account {
@@ -176,6 +187,8 @@ export const api = {
   toggleFavorite: (itemId: string) => invoke<boolean>('toggle_favorite', { itemId }),
   seriesInfo: (itemId: string) => invoke<Season[]>('series_info', { itemId }),
   vodInfo: (itemId: string) => invoke<VodInfo>('vod_info', { itemId }),
+  peopleKnown: () => invoke<Record<string, People>>('people_known'),
+  peopleFetch: (ids: string[], last: boolean) => invoke<Record<string, People>>('people_fetch', { ids, last }),
   shortEpg: (itemId: string) => invoke<EpgEntry[]>('short_epg', { itemId }),
 
   playerOpen: (req: PlayRequest) => invoke<void>('player_open', { req }),

@@ -11,6 +11,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { api } from '../lib/api';
+  import { hole } from '../lib/hole.svelte';
 
   let { active = true, children }: { active?: boolean; children?: import('svelte').Snippet } =
     $props();
@@ -33,7 +34,10 @@
     const key = `${rect.x},${rect.y},${rect.w},${rect.h}`;
     if (key !== last) {
       last = key;
-      api.playerRect(rect.w > 0 && rect.h > 0 ? rect : null);
+      const visible = rect.w > 0 && rect.h > 0;
+      api.playerRect(visible ? rect : null);
+      // El mismo rectángulo, en píxeles CSS, para que la página no pinte ahí.
+      hole.rect = visible ? { x: rect.x / k, y: rect.y / k, w: rect.w / k, h: rect.h / k } : null;
     }
   }
 
@@ -51,6 +55,7 @@
     if (owner === id) {
       owner = 0;
       api.playerRect(null);
+      hole.rect = null;
     }
   });
 </script>

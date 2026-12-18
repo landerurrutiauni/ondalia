@@ -306,6 +306,12 @@ pub fn load(agent: &Agent, creds: &Creds) -> Result<Loaded, String> {
                     it.logo = non_empty(&entry["stream_icon"]);
                     it.rating = rating(&entry["rating"]);
                     it.year = non_empty(&entry["year"]).or_else(|| year(&entry["releaseDate"]));
+                    // Los paneles más nuevos también mandan género y sinopsis.
+                    it.genre = non_empty(&entry["genre"]);
+                    it.plot = non_empty(&entry["plot"]);
+                    it.added = timestamp(&entry["added"]);
+                    it.cast = non_empty(&entry["cast"]).or_else(|| non_empty(&entry["actors"]));
+                    it.director = non_empty(&entry["director"]);
                     it.xtream_id = Some(id);
                     it
                 }
@@ -320,6 +326,9 @@ pub fn load(agent: &Agent, creds: &Creds) -> Result<Loaded, String> {
                     it.genre = non_empty(&entry["genre"]);
                     it.year = year(&entry["releaseDate"]).or_else(|| year(&entry["release_date"]));
                     it.backdrop = first_image(&entry["backdrop_path"]);
+                    it.added = timestamp(&entry["last_modified"]);
+                    it.cast = non_empty(&entry["cast"]);
+                    it.director = non_empty(&entry["director"]);
                     it.xtream_id = Some(id);
                     it
                 }
@@ -441,6 +450,11 @@ fn rating(v: &Value) -> Option<String> {
     })
 }
 
+/// Fecha en segundos Unix ("1700000000" o número); `None` si falta o es 0.
+fn timestamp(v: &Value) -> Option<i64> {
+    text(v).parse::<i64>().ok().filter(|t| *t > 0)
+}
+
 /// Año de una fecha tipo "2019-05-01" (o "2019").
 fn year(v: &Value) -> Option<String> {
     let s = non_empty(v)?;
@@ -560,6 +574,16 @@ mod tests {
             first_image(&serde_json::json!(["", "http://x/b.jpg"])).as_deref(),
             Some("http://x/b.jpg")
         );
+        assert_eq!(
+            timestamp(&serde_json::json!("1700000000")),
+            Some(1_700_000_000)
+        );
+        assert_eq!(
+            timestamp(&serde_json::json!(1700000000)),
+            Some(1_700_000_000)
+        );
+        assert_eq!(timestamp(&serde_json::json!("0")), None);
+        assert_eq!(timestamp(&Value::Null), None);
     }
 
     #[test]

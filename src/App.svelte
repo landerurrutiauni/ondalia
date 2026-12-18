@@ -8,6 +8,7 @@
   import X from '@lucide/svelte/icons/x';
   import { errorText } from './lib/api';
   import { app } from './lib/store.svelte';
+  import { hole } from './lib/hole.svelte';
   import { t } from './lib/i18n.svelte';
   import Nav from './components/Nav.svelte';
   import Welcome from './components/Welcome.svelte';
@@ -44,6 +45,15 @@
 
   const searching = $derived(app.search.trim().length > 0);
   const large = $derived(!!app.playing && app.layout === 'large');
+
+  // Todo el fondo menos el rectángulo del vídeo (regla par-impar: el segundo
+  // contorno, dentro del primero, queda como agujero).
+  const backdropClip = $derived.by(() => {
+    const r = hole.rect;
+    if (!r) return 'none';
+    const [x1, y1, x2, y2] = [r.x, r.y, r.x + r.w, r.y + r.h].map((v) => `${v}px`);
+    return `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${x1} ${y1}, ${x1} ${y2}, ${x2} ${y2}, ${x2} ${y1}, ${x1} ${y1})`;
+  });
   const fixedPage = $derived(app.view === 'live' && !searching && !!app.lib);
 
   // Al cambiar de sección, arriba del todo.
@@ -55,6 +65,13 @@
     app.scrolled = false;
   });
 </script>
+
+<!--
+  El fondo lo pinta la página, con un agujero justo donde está el vídeo. Si lo
+  dejara a la ventana, al encoger el vídeo (de grande a pequeño) Windows no
+  repinta la zona que deja libre y quedan recuadros negros y grises.
+-->
+<div class="backdrop" style:clip-path={backdropClip} aria-hidden="true"></div>
 
 {#if fatal}
   <div class="fatal" role="alert">
@@ -126,6 +143,13 @@
 {/if}
 
 <style>
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: var(--bg);
+    pointer-events: none;
+  }
   .shell {
     height: 100%;
   }

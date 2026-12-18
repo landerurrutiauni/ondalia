@@ -140,6 +140,12 @@ pub struct ItemDto<'a> {
     pub genre: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backdrop: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub added: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cast: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub director: Option<&'a str>,
     /// Tiene guía de programación (canal de una cuenta Xtream).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub epg: bool,
@@ -162,6 +168,9 @@ impl<'a> From<&'a Item> for ItemDto<'a> {
             year: it.year.as_deref(),
             genre: it.genre.as_deref(),
             backdrop: it.backdrop.as_deref(),
+            added: it.added,
+            cast: it.cast.as_deref(),
+            director: it.director.as_deref(),
             epg: it.kind == crate::model::Kind::Live && it.xtream_id.is_some(),
             episodes: it.kind == crate::model::Kind::Series && it.url.is_none(),
         }

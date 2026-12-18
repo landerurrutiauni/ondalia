@@ -62,6 +62,13 @@ pub struct Item {
     pub year: Option<String>,
     pub genre: Option<String>,
     pub backdrop: Option<String>,
+    /// Cuándo se añadió al servidor (Xtream, segundos Unix), para ordenar por
+    /// lo último que ha llegado.
+    pub added: Option<i64>,
+    /// Reparto y dirección («Ana, Luis»). Las series de Xtream los traen en la
+    /// lista; las películas, solo en su ficha (ver `people`).
+    pub cast: Option<String>,
+    pub director: Option<String>,
     /// Número de canal dentro de su tipo (1, 2, 3...), en el orden de la fuente.
     pub num: u32,
 }

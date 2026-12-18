@@ -41,7 +41,13 @@
         })
         .catch((e) => alive && (error = errorText(e)));
     } else if (it.kind === 'movie' && xtream) {
-      api.vodInfo(it.id).then((v) => alive && (info = v)).catch(() => {});
+      api
+        .vodInfo(it.id)
+        .then((v) => {
+          app.notePeople(it.id, { cast: v.cast ?? undefined, director: v.director ?? undefined });
+          if (alive) info = v;
+        })
+        .catch(() => {});
     }
     return () => (alive = false);
   });
@@ -51,6 +57,18 @@
   const rating = $derived(info?.rating || item.rating);
   const year = $derived(info?.year || item.year);
   const genre = $derived(info?.genre || item.genre);
+  // Cada nombre lleva a las películas o series en las que sale.
+  const split = (s: string | null | undefined) => [
+    ...new Set(
+      (s ?? '')
+        .split(/[,;|]+/)
+        .map((n) => n.trim())
+        .filter((n) => n.length > 1),
+    ),
+  ];
+  const cast = $derived(split(info?.cast || item.cast));
+  const director = $derived(split(info?.director || item.director));
+  const personKind = $derived(item.kind === 'series' ? 'series' : 'movie');
   const season = $derived(seasons?.[seasonIdx] ?? null);
 
   function playFirst() {
@@ -65,6 +83,10 @@
     return s.number ? t('detail.season', { n: s.number }) : seasons!.length > 1 ? t('detail.season', { n: i + 1 }) : t('detail.episodes');
   }
 </script>
+
+{#snippet people(names: string[])}
+  {#each names as n, i (n)}{#if i > 0}, {/if}<button class="person" onclick={() => app.showPerson(personKind, n)} title={t('detail.morePerson', { name: n })}>{n}</button>{/each}
+{/snippet}
 
 <Modal onclose={() => (app.detail = null)} label={name} width={900} flush>
   <div class="hero" class:poster-only={!backdrop && !!item.logo && app.showLogos} class:bare={!backdrop && !(item.logo && app.showLogos)}>
@@ -100,8 +122,12 @@
         {#if plot}<p class="plot">{plot}</p>{/if}
       </div>
       <dl class="side">
-        {#if info?.cast}<div><dt>{t('detail.cast')}</dt><dd>{info.cast}</dd></div>{/if}
-        {#if info?.director}<div><dt>{t('detail.director')}</dt><dd>{info.director}</dd></div>{/if}
+        {#if cast.length}
+          <div><dt>{t('detail.cast')}</dt><dd>{@render people(cast)}</dd></div>
+        {/if}
+        {#if director.length}
+          <div><dt>{t('detail.director')}</dt><dd>{@render people(director)}</dd></div>
+        {/if}
         {#if genre}<div><dt>{t('detail.genre')}</dt><dd>{genre}</dd></div>{/if}
         <div><dt>{t('detail.category')}</dt><dd>{groupName(item.group)}</dd></div>
       </dl>
@@ -272,6 +298,18 @@
     display: inline;
     margin: 0;
     color: #ddd;
+  }
+
+  .person {
+    color: inherit;
+    font: inherit;
+    text-align: left;
+  }
+  .person:hover,
+  .person:focus-visible {
+    color: #fff;
+    text-decoration: underline;
+    outline: none;
   }
 
   .episodes {

@@ -15,7 +15,7 @@ use crate::player::{self, Detected, PlayerChoice};
 use crate::settings::{Settings, Source, SourceKind};
 use crate::video::{Rect, VideoHost};
 use crate::xtream::{self, Season};
-use crate::{net, tr, vlc};
+use crate::{net, people, tr, vlc};
 
 pub struct AppState {
     pub settings: Mutex<Settings>,
@@ -27,6 +27,8 @@ pub struct AppState {
     pub session: Mutex<Option<Session>>,
     pub video: OnceLock<VideoHost>,
     pub detected: Mutex<Detected>,
+    /// Reparto de las películas de la lista activa (se carga al pedirlo).
+    pub people: Mutex<Option<people::Cache>>,
 }
 
 pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -81,6 +83,7 @@ impl AppState {
             session: Mutex::new(None),
             video: OnceLock::new(),
             detected: Mutex::new(Detected::scan()),
+            people: Mutex::new(None),
         }
     }
 
@@ -117,6 +120,23 @@ impl AppState {
 
     fn user_agent(&self) -> String {
         lock(&self.settings).user_agent.clone()
+    }
+
+    /// Lista cuya biblioteca está cargada.
+    fn library_source(&self) -> Option<String> {
+        lock(&self.library).as_ref().map(|(id, _)| id.clone())
+    }
+
+    /// Reparto guardado de la lista `source_id` (se lee del disco la primera vez).
+    fn with_people<R>(&self, source_id: &str, f: impl FnOnce(&mut people::Cache) -> R) -> R {
+        let mut guard = lock(&self.people);
+        if guard.as_ref().is_none_or(|c| c.source_id != source_id) {
+            if let Some(old) = guard.as_mut() {
+                old.save(true);
+            }
+            *guard = Some(people::Cache::load(source_id, !self.dev.active()));
+        }
+        f(guard.as_mut().expect("recién cargado"))
     }
 }
 
@@ -592,6 +612,17 @@ pub async fn vod_info(state: State<'_, AppState>, item_id: String) -> Result<Vod
     })
     .await
     .map_err(|e| e.to_string())??;
+    // Lo que se ve en la ficha también sirve para filtrar por persona.
+    if let Some(source_id) = state.library_source() {
+        let found = people::People {
+            cast: v.cast.clone(),
+            director: v.director.clone(),
+        };
+        state.with_people(&source_id, |c| {
+            c.insert(item_id, found);
+            c.save(false);
+        });
+    }
     Ok(VodInfoDto {
         plot: v.plot,
         cast: v.cast,
@@ -602,6 +633,52 @@ pub async fn vod_info(state: State<'_, AppState>, item_id: String) -> Result<Vod
         duration: v.duration,
         backdrop: v.backdrop,
     })
+}
+
+/// Reparto ya conocido de las películas de la lista cargada.
+#[tauri::command]
+pub fn people_known(state: State<'_, AppState>) -> HashMap<String, people::People> {
+    match state.library_source() {
+        Some(source_id) => state.with_people(&source_id, |c| c.entries.clone()),
+        None => HashMap::new(),
+    }
+}
+
+/// Pide al servidor el reparto de estas películas y lo guarda. Devuelve solo
+/// las que respondieron; `last` guarda en disco ya, sin esperar.
+#[tauri::command]
+pub async fn people_fetch(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+    last: bool,
+) -> Result<HashMap<String, people::People>, String> {
+    let creds = state.active_creds()?;
+    let source_id = state.library_source().unwrap_or_default();
+    let jobs: Vec<(String, String)> = {
+        let library = lock(&state.library);
+        let Some((_, lib)) = library.as_ref() else {
+            return Ok(HashMap::new());
+        };
+        let wanted: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
+        lib.items
+            .iter()
+            .filter(|it| it.kind == Kind::Movie && wanted.contains(it.id.as_str()))
+            .filter_map(|it| Some((it.id.clone(), it.xtream_id.clone()?)))
+            .collect()
+    };
+    let ua = state.user_agent();
+    let found = tauri::async_runtime::spawn_blocking(move || {
+        library::guarded(|| Ok(people::fetch(&ua, &creds, jobs)))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    state.with_people(&source_id, |c| {
+        for (id, p) in &found {
+            c.insert(id.clone(), p.clone());
+        }
+        c.save(last);
+    });
+    Ok(found)
 }
 
 #[derive(Serialize)]
