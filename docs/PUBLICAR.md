@@ -126,13 +126,13 @@ El identificador es `Ondalia.Ondalia` (editor y app), a juego con el editor que 
    winget install --manifest <carpeta de la versión>
    ```
 
-6. Envíalo. Komac abre una *pull request* en `microsoft/winget-pkgs`:
+6. Envíalo. Komac abre una *pull request* en `microsoft/winget-pkgs` desde tu *fork* de ese repositorio. Si todavía no lo tienes y Komac falla con «Could not resolve to a Repository with the name '<usuario>/winget-pkgs'», créalo en <https://github.com/microsoft/winget-pkgs/fork> y repite el envío:
 
    ```powershell
    komac submit <carpeta de la versión>
    ```
 
-Unos robots instalan y analizan la app, y luego la revisa una persona. Puede tardar unos días. Si te piden algo en la *pull request*, contesta en 5 días; si no, se cierra sola a los 8. Cuando la acepten, `winget install Ondalia.Ondalia` funciona en unas horas.
+La primera vez, un robot de Microsoft pide en la *pull request* que aceptes su acuerdo de contribución (CLA): contesta con un comentario que diga `@microsoft-github-policy-service agree`. Unos robots instalan y analizan la app, y luego la revisa una persona. Puede tardar unos días. Si te piden algo en la *pull request*, contesta en 5 días; si no, se cierra sola a los 8. Cuando la acepten, `winget install Ondalia.Ondalia` funciona en unas horas.
 
 ### Las siguientes versiones, solas
 
@@ -140,7 +140,9 @@ Unos robots instalan y analizan la app, y luego la revisa una persona. Puede tar
 2. Crea otro token **clásico** con los permisos `public_repo` y `workflow`, y guárdalo en GitHub como **secreto** `WINGET_TOKEN`.
 3. Crea la **variable** `WINGET_IDENTIFIER` con el valor `Ondalia.Ondalia`.
 
-Desde entonces, al publicar cada versión el trabajo **winget** del flujo abre la *pull request* con el nuevo instalador, usando [winget-releaser](https://github.com/vedantmgoyal9/winget-releaser). La dependencia de VLC se mantiene, porque parte de la versión anterior.
+Desde entonces, al publicar cada versión el trabajo **winget** del flujo abre la *pull request* con el nuevo instalador, usando [winget-releaser](https://github.com/vedantmgoyal9/winget-releaser). La dependencia de VLC se mantiene, porque parte de la versión anterior. Mientras Microsoft no haya aceptado la primera versión, ese trabajo no tiene de dónde partir: lo comprueba y se salta el envío con un aviso, sin fallar.
+
+El token caduca cuando le hayas dicho al crearlo y GitHub avisa por correo unos días antes. Para renovarlo, en Tokens (classic) pulsa **Regenerate token** y guarda el nuevo en el secreto `WINGET_TOKEN`.
 
 Cuando esté aceptada, conviene añadir al README la forma de instalarla con winget.
 

@@ -118,7 +118,26 @@ jobs:
     if: vars.WINGET_IDENTIFIER != ''
     runs-on: ubuntu-latest
     steps:
-      - uses: vedantmgoyal9/winget-releaser@main
+      # winget-releaser parte de la última versión que ya hay en winget. Hasta
+      # que Microsoft acepte la primera, no hay de dónde partir: se salta el
+      # envío en vez de fallar.
+      - name: Comprobar que Ondalia ya está en winget
+        id: base
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ vars.WINGET_IDENTIFIER }}
+        run: |
+          first=$(printf '%s' "${ID:0:1}" | tr '[:upper:]' '[:lower:]')
+          if gh api "repos/microsoft/winget-pkgs/contents/manifests/$first/${ID//.//}" --silent; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$ID todavía no está en winget. Hasta que acepten la primera versión, se envía a mano (docs/PUBLICAR.md)."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.base.outputs.ok == 'true'
+        uses: vedantmgoyal9/winget-releaser@main
         with:
           identifier: ${{ vars.WINGET_IDENTIFIER }}
           installers-regex: 'Ondalia-setup-windows-x64\.exe$'
