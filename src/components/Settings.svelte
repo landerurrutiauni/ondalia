@@ -3,6 +3,9 @@
   import Plus from '@lucide/svelte/icons/plus';
   import CircleCheck from '@lucide/svelte/icons/circle-check';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
+  import Download from '@lucide/svelte/icons/download';
+  import EyeOff from '@lucide/svelte/icons/eye-off';
+  import Lock from '@lucide/svelte/icons/lock';
   import { api, type PlayerChoice } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import { i18n, systemLang, t, type LangSetting, type TextKey } from '../lib/i18n.svelte';
@@ -14,6 +17,9 @@
   let playerPath = $state(init.playerPath);
   let userAgent = $state(init.userAgent);
   let detected = $state(init.detected);
+  let checkUpdates = $state(init.checkUpdates);
+  /** Resultado de «Buscar ahora». */
+  let checked = $state<'none' | 'checking' | 'latest' | 'failed'>('none');
 
   const langs: [LangSetting, string][] = $derived([
     ['auto', t('settings.langAuto', { lang: t(systemLang() === 'es' ? 'lang.es' : 'lang.en') })],
@@ -34,11 +40,12 @@
     ['F', 'keys.f'],
     ['C', 'keys.c'],
     ['RePág / AvPág', 'keys.pages'],
+    ['Retroceso', 'keys.backspace'],
     ['Esc', 'keys.esc'],
     ['/', 'keys.slash'],
   ];
   const keyLabel = (k: string) =>
-    i18n.lang === 'en' ? k.replace('Espacio', 'Space').replace('RePág / AvPág', 'PgUp / PgDn') : k;
+    i18n.lang === 'en' ? k.replace('Espacio', 'Space').replace('RePág / AvPág', 'PgUp / PgDn').replace('Retroceso', 'Backspace') : k;
 
   function setPlayer(v: PlayerChoice) {
     player = v;
@@ -60,6 +67,21 @@
   }
   async function detect() {
     detected = await api.detectPlayers();
+  }
+  function setCheckUpdates(v: boolean) {
+    checkUpdates = v;
+    api.updateSettings({ checkUpdates: v });
+    app.init = { ...app.init!, checkUpdates: v };
+  }
+  async function checkNow() {
+    checked = 'checking';
+    try {
+      const u = await api.checkUpdate();
+      app.update = u;
+      checked = u ? 'none' : 'latest';
+    } catch {
+      checked = 'failed';
+    }
   }
 </script>
 
@@ -111,6 +133,29 @@
       {/each}
     </ul>
     <button class="btn secondary small add" onclick={() => (app.form = { editing: null })}><Plus size={16} />{t('menu.add')}</button>
+  </section>
+
+  <section>
+    <h3>{t('settings.parental')}</h3>
+    {#if !app.lib}
+      <p class="hint">{t('parental.needList')}</p>
+    {:else}
+      <p class="hint row">
+        <EyeOff size={17} />
+        <span class="grow">{app.hidden.size ? t('parental.hiddenCount', { n: app.hidden.size }) : t('parental.none')}</span>
+        <button class="btn secondary small" onclick={() => app.openChooser()}>{t('parental.choose')}</button>
+      </p>
+      <p class="hint row">
+        <Lock size={17} />
+        <span class="grow">{app.init?.hasPin ? t('parental.pinOn') : t('parental.pinOff')}</span>
+        {#if app.init?.hasPin}
+          <button class="btn ghost small" onclick={() => (app.pinDialog = 'change')}>{t('parental.pinChange')}</button>
+          <button class="btn ghost small danger-text" onclick={() => (app.pinDialog = 'remove')}>{t('parental.pinRemove')}</button>
+        {:else}
+          <button class="btn ghost small" onclick={() => (app.pinDialog = 'set')}>{t('parental.pinSet')}</button>
+        {/if}
+      </p>
+    {/if}
   </section>
 
   <section>
@@ -167,6 +212,25 @@
   <section class="about">
     <h3>{t('settings.about')}</h3>
     <p class="hint">{t('settings.version', { v: init.version })}</p>
+    {#if app.update}
+      <p class="update">
+        <span>{t('update.available', { v: app.update.version })}</span>
+        <button class="btn accent small" onclick={() => app.openUpdate()}><Download size={16} />{t('update.download')}</button>
+      </p>
+    {/if}
+    <label class="switch">
+      <input type="checkbox" checked={checkUpdates} onchange={(e) => setCheckUpdates(e.currentTarget.checked)} />
+      <span class="track"><span class="thumb"></span></span>
+      <span>
+        <span class="label">{t('update.check')}</span>
+        <small class="hint">{t('update.checkHint')}</small>
+      </span>
+    </label>
+    <p class="hint row">
+      <button class="link" onclick={checkNow} disabled={checked === 'checking'}>{t('update.checkNow')}</button>
+      {#if checked === 'latest'}<span>{t('update.upToDate')}</span>{/if}
+      {#if checked === 'failed'}<span class="bad-text">{t('update.failed')}</span>{/if}
+    </p>
   </section>
 
   <div class="foot">
@@ -323,6 +387,12 @@
     gap: 12px;
     align-items: center;
   }
+  .row + .row {
+    margin-top: 10px;
+  }
+  .grow {
+    flex: 1;
+  }
   .link {
     color: var(--accent-hi);
     font-weight: 600;
@@ -363,6 +433,16 @@
   }
   .about {
     border-bottom: 0;
+  }
+  .update {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-weight: 650;
+    color: var(--accent-hi);
+  }
+  .bad-text {
+    color: #ffb4b6;
   }
   .foot {
     display: flex;

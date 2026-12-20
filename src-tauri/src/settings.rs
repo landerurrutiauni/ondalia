@@ -9,6 +9,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::net;
 use crate::player::PlayerChoice;
@@ -63,6 +64,12 @@ pub struct Settings {
     pub muted: bool,
     /// `auto` (el idioma de Windows), `es` o `en`.
     pub lang: String,
+    /// Mirar al abrir si hay una versión nueva en GitHub.
+    pub check_updates: bool,
+    /// Categorías ocultas por fuente (id de fuente -> `tipo:categoría`).
+    pub hidden: HashMap<String, BTreeSet<String>>,
+    /// Huella del PIN que protege las categorías ocultas (ver `pin_hash`).
+    pub pin: Option<String>,
 }
 
 impl Default for Settings {
@@ -78,8 +85,19 @@ impl Default for Settings {
             volume: 80,
             muted: false,
             lang: "auto".to_owned(),
+            check_updates: true,
+            hidden: HashMap::new(),
+            pin: None,
         }
     }
+}
+
+/// El PIN no se guarda tal cual: quien abra `settings.json` no lo lee.
+pub fn pin_hash(pin: &str) -> String {
+    Sha256::digest(format!("ondalia-pin:{}", pin.trim()).as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 impl Settings {
@@ -193,6 +211,22 @@ mod tests {
             s.active_source().is_some(),
             favs
         );
+    }
+
+    #[test]
+    fn the_pin_is_stored_as_a_hash() {
+        let h = pin_hash(" 1234 ");
+        assert_eq!(h.len(), 64);
+        assert_eq!(h, pin_hash("1234"));
+        assert_ne!(h, pin_hash("1235"));
+        assert!(!h.contains("1234"));
+    }
+
+    #[test]
+    fn old_settings_files_get_the_new_defaults() {
+        let s: Settings = serde_json::from_str(r#"{"sources":[],"volume":40}"#).unwrap();
+        assert!(s.check_updates && s.hidden.is_empty() && s.pin.is_none());
+        assert_eq!(s.volume, 40);
     }
 
     #[test]

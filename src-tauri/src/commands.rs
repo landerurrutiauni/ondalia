@@ -8,14 +8,15 @@ use tauri::State;
 use tauri::ipc::{InvokeResponseBody, Response};
 
 use crate::dev::DevOptions;
+use crate::history::{Entry, History};
 use crate::library::{self, AccountDto, ItemDto, LibraryDto};
 use crate::model::{Item, Kind, Library};
 use crate::playback::{Media, Session};
 use crate::player::{self, Detected, PlayerChoice};
-use crate::settings::{Settings, Source, SourceKind};
+use crate::settings::{Settings, Source, SourceKind, pin_hash};
 use crate::video::{Rect, VideoHost};
 use crate::xtream::{self, Season};
-use crate::{net, people, tr, vlc};
+use crate::{net, people, tr, update, vlc};
 
 pub struct AppState {
     pub settings: Mutex<Settings>,
@@ -29,6 +30,8 @@ pub struct AppState {
     pub detected: Mutex<Detected>,
     /// Reparto de las películas de la lista activa (se carga al pedirlo).
     pub people: Mutex<Option<people::Cache>>,
+    /// Por dónde va cada película y episodio, y los canales recientes.
+    pub history: Mutex<History>,
 }
 
 pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -77,13 +80,14 @@ impl AppState {
         }
         Self {
             settings: Mutex::new(settings),
-            dev,
             library: Mutex::new(None),
             series: Mutex::new(HashMap::new()),
             session: Mutex::new(None),
             video: OnceLock::new(),
             detected: Mutex::new(Detected::scan()),
             people: Mutex::new(None),
+            history: Mutex::new(History::load(!dev.active())),
+            dev,
         }
     }
 
@@ -91,6 +95,20 @@ impl AppState {
     fn persist(&self, s: &Settings) {
         if !self.dev.active() {
             let _ = s.save();
+        }
+    }
+
+    fn persist_history(&self, h: &History) {
+        if !self.dev.active() {
+            let _ = h.save();
+        }
+    }
+
+    /// Con PIN puesto, cambiar lo oculto exige darlo.
+    fn pin_ok(&self, pin: Option<&str>) -> bool {
+        match &lock(&self.settings).pin {
+            None => true,
+            Some(hash) => pin.is_some_and(|p| &pin_hash(p) == hash),
         }
     }
 
@@ -217,6 +235,8 @@ pub struct InitDto {
     show_logos: bool,
     volume: u8,
     muted: bool,
+    check_updates: bool,
+    has_pin: bool,
     detected: DetectedDto,
     engine: EngineDto,
     dev: DevOptions,
@@ -261,6 +281,8 @@ pub async fn init(state: State<'_, AppState>) -> Result<InitDto, String> {
         show_logos: s.show_logos,
         volume: s.volume,
         muted: s.muted,
+        check_updates: s.check_updates,
+        has_pin: s.pin.is_some(),
         detected: detected_dto(&detected),
         engine,
         dev: state.dev.clone(),
@@ -286,6 +308,7 @@ pub struct SettingsPatch {
     player_path: Option<String>,
     user_agent: Option<String>,
     show_logos: Option<bool>,
+    check_updates: Option<bool>,
 }
 
 #[tauri::command]
@@ -307,7 +330,29 @@ pub fn update_settings(state: State<'_, AppState>, patch: SettingsPatch) {
     if let Some(v) = patch.show_logos {
         s.show_logos = v;
     }
+    if let Some(v) = patch.check_updates {
+        s.check_updates = v;
+    }
     state.persist(&s);
+}
+
+/// ¿Hay una versión nueva en GitHub? En modo de desarrollo solo se pregunta
+/// a `IPTV_UPDATE_URL`.
+#[tauri::command]
+pub async fn check_update(state: State<'_, AppState>) -> Result<Option<update::Update>, String> {
+    if state.dev.active() && state.dev.update_url.is_none() {
+        return Ok(None);
+    }
+    let api = state.dev.update_url.clone();
+    tauri::async_runtime::spawn_blocking(move || update::latest(api.as_deref()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Abre en el navegador una página del proyecto (versiones, donaciones).
+#[tauri::command]
+pub fn open_link(url: String) -> Result<(), String> {
+    update::open(&url)
 }
 
 #[tauri::command]
@@ -438,6 +483,12 @@ pub fn delete_source(state: State<'_, AppState>, id: String) -> Option<String> {
     let mut s = lock(&state.settings);
     s.sources.retain(|x| x.id != id);
     s.favorites.remove(&id);
+    s.hidden.remove(&id);
+    {
+        let mut h = lock(&state.history);
+        h.forget_source(&id);
+        state.persist_history(&h);
+    }
     if s.active.as_deref() == Some(id.as_str()) {
         s.active = s.sources.first().map(|x| x.id.clone());
     }
@@ -495,11 +546,16 @@ pub async fn load_library(
     let lib = Arc::new(loaded.library);
     *lock(&state.library) = Some((source_id.clone(), Arc::clone(&lib)));
     lock(&state.series).clear();
-    let favorites = lock(&state.settings)
-        .favorites
-        .get(&source_id)
-        .map(|f| f.iter().cloned().collect())
-        .unwrap_or_default();
+    let (favorites, hidden) = {
+        let s = lock(&state.settings);
+        let set = |m: &HashMap<String, std::collections::BTreeSet<String>>| {
+            m.get(&source_id)
+                .map(|f| f.iter().cloned().collect())
+                .unwrap_or_default()
+        };
+        (set(&s.favorites), set(&s.hidden))
+    };
+    let history = lock(&state.history).entries(&source_id);
 
     let dto = LibraryDto {
         source_id,
@@ -513,6 +569,8 @@ pub async fn load_library(
         }),
         warnings: loaded.warnings,
         favorites,
+        hidden,
+        history,
     };
     // Las listas grandes ocupan varios MB: se serializan una sola vez.
     let json = serde_json::to_string(&dto).map_err(|e| e.to_string())?;
@@ -534,6 +592,85 @@ pub fn toggle_favorite(state: State<'_, AppState>, item_id: String) -> bool {
     };
     state.persist(&s);
     now
+}
+
+// ---------------------------------------------------------------------------
+// Lo visto y las categorías ocultas
+// ---------------------------------------------------------------------------
+
+/// Apunta por dónde va una película o episodio, o un canal visto.
+#[tauri::command]
+pub fn history_put(state: State<'_, AppState>, entry: Entry) {
+    let Some(source) = state.library_source() else {
+        return;
+    };
+    let mut h = lock(&state.history);
+    h.put(&source, entry);
+    state.persist_history(&h);
+}
+
+/// Quita algo de «Seguir viendo» (en una serie, todos sus episodios).
+#[tauri::command]
+pub fn history_remove(state: State<'_, AppState>, item_id: String) {
+    let Some(source) = state.library_source() else {
+        return;
+    };
+    let mut h = lock(&state.history);
+    h.remove(&source, &item_id);
+    state.persist_history(&h);
+}
+
+/// Categorías ocultas de la lista activa (`tipo:categoría`).
+#[tauri::command]
+pub fn set_hidden(
+    state: State<'_, AppState>,
+    groups: Vec<String>,
+    pin: Option<String>,
+) -> Result<(), String> {
+    if !state.pin_ok(pin.as_deref()) {
+        return Err(tr!("El PIN no es correcto.", "The PIN isn't correct."));
+    }
+    let mut s = lock(&state.settings);
+    let Some(active) = s.active.clone() else {
+        return Ok(());
+    };
+    if groups.is_empty() {
+        s.hidden.remove(&active);
+    } else {
+        s.hidden.insert(active, groups.into_iter().collect());
+    }
+    state.persist(&s);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn check_pin(state: State<'_, AppState>, pin: String) -> bool {
+    state.pin_ok(Some(&pin))
+}
+
+/// Pone, cambia o quita (`new` vacío) el PIN. Si ya hay uno, hay que darlo.
+#[tauri::command]
+pub fn set_pin(
+    state: State<'_, AppState>,
+    current: Option<String>,
+    new: Option<String>,
+) -> Result<(), String> {
+    if !state.pin_ok(current.as_deref()) {
+        return Err(tr!("El PIN no es correcto.", "The PIN isn't correct."));
+    }
+    let new = new.map(|p| p.trim().to_owned()).filter(|p| !p.is_empty());
+    if let Some(p) = &new
+        && (p.len() < 4 || p.len() > 8 || !p.chars().all(|c| c.is_ascii_digit()))
+    {
+        return Err(tr!(
+            "El PIN tiene que ser de 4 a 8 números.",
+            "The PIN must be 4 to 8 digits."
+        ));
+    }
+    let mut s = lock(&state.settings);
+    s.pin = new.as_deref().map(pin_hash);
+    state.persist(&s);
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -699,21 +836,70 @@ pub async fn short_epg(state: State<'_, AppState>, item_id: String) -> Result<Ve
     let stream_id = item.xtream_id.clone().unwrap_or_default();
     let ua = state.user_agent();
     let list = tauri::async_runtime::spawn_blocking(move || {
-        library::guarded(|| xtream::short_epg(&net::agent(&ua), &creds, &stream_id))
+        library::guarded(|| xtream::short_epg(&net::agent(&ua), &creds, &stream_id, 6))
     })
     .await
     .map_err(|e| e.to_string())??;
-    Ok(list
-        .into_iter()
-        .map(|e| EpgDto {
+    Ok(list.into_iter().map(EpgDto::from).collect())
+}
+
+impl From<xtream::EpgEntry> for EpgDto {
+    fn from(e: xtream::EpgEntry) -> Self {
+        Self {
             start: e.start,
             end: e.end,
             start_ts: e.start_ts,
             end_ts: e.end_ts,
             title: e.title,
             description: e.description,
-        })
-        .collect())
+        }
+    }
+}
+
+/// Guía de varios canales a la vez, para la parrilla: unas horas de cada uno.
+/// Los canales que fallan no aparecen en la respuesta.
+#[tauri::command]
+pub async fn epg_grid(
+    state: State<'_, AppState>,
+    item_ids: Vec<String>,
+) -> Result<HashMap<String, Vec<EpgDto>>, String> {
+    let creds = state.active_creds()?;
+    let jobs: Vec<(String, String)> = item_ids
+        .iter()
+        .take(60)
+        .filter_map(|id| Some((id.clone(), state.item(id).ok()?.xtream_id?)))
+        .collect();
+    let ua = state.user_agent();
+    let found = tauri::async_runtime::spawn_blocking(move || {
+        let agent = net::agent(&ua);
+        let mut out = HashMap::new();
+        // De seis en seis, para no saturar al proveedor.
+        for chunk in jobs.chunks(6) {
+            let results: Vec<_> = std::thread::scope(|scope| {
+                let handles: Vec<_> = chunk
+                    .iter()
+                    .map(|(id, stream)| {
+                        let (agent, creds) = (&agent, &creds);
+                        scope.spawn(move || {
+                            let list =
+                                library::guarded(|| xtream::short_epg(agent, creds, stream, 24));
+                            (id.clone(), list)
+                        })
+                    })
+                    .collect();
+                handles.into_iter().filter_map(|h| h.join().ok()).collect()
+            });
+            for (id, list) in results {
+                if let Ok(list) = list {
+                    out.insert(id, list.into_iter().map(EpgDto::from).collect());
+                }
+            }
+        }
+        out
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(found)
 }
 
 // ---------------------------------------------------------------------------
@@ -728,6 +914,8 @@ pub struct PlayRequest {
     episode: Option<usize>,
     title: String,
     subtitle: String,
+    /// Seguir por donde se dejó (milisegundos).
+    start_ms: Option<i64>,
 }
 
 /// URL y cabeceras de lo que se pide (un elemento o un episodio).
@@ -759,6 +947,7 @@ fn resolve(state: &AppState, req: &PlayRequest) -> Result<Media, String> {
         item_id: Some(item.id.clone()),
         url,
         headers: item.headers.clone(),
+        start_ms: req.start_ms,
     })
 }
 

@@ -16,12 +16,21 @@
     variant = 'poster',
     onexplore,
     limit = 40,
+    progress,
+    note,
+    onpick,
+    onremove,
   }: {
     title: string;
     items: Item[];
     variant?: 'poster' | 'channel';
     onexplore?: () => void;
     limit?: number;
+    /** Para «Seguir viendo»: lo visto, el texto y qué hacen clic y quitar. */
+    progress?: (item: Item) => number | undefined;
+    note?: (item: Item) => string | undefined;
+    onpick?: (item: Item) => void;
+    onremove?: (item: Item) => void;
   } = $props();
 
   let root: HTMLElement;
@@ -74,7 +83,17 @@
     <div class="wrap">
       <div class="track" bind:this={track} onscroll={update}>
         {#each shown as item (item.id)}
-          <div class="cell"><Card {item} {variant} zap={variant === 'channel' ? items : undefined} /></div>
+          <div class="cell">
+            <Card
+              {item}
+              {variant}
+              zap={variant === 'channel' ? items : undefined}
+              progress={progress?.(item)}
+              note={note?.(item)}
+              onpick={onpick && (() => onpick(item))}
+              onremove={onremove && (() => onremove(item))}
+            />
+          </div>
         {/each}
       </div>
       {#if !atStart}

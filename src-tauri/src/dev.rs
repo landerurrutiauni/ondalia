@@ -10,6 +10,8 @@
 //!   sin sonido, en ese tamaño.
 //! - `IPTV_SEEK=<segundos>`: con `IPTV_PLAY`, salta a ese segundo.
 //! - `IPTV_LANG=es|en`: fuerza el idioma.
+//! - `IPTV_UPDATE_URL=<url>`: pregunta por la versión nueva ahí y no en
+//!   GitHub (sin ella, en modo de desarrollo no se pregunta).
 
 use serde::Serialize;
 
@@ -21,6 +23,7 @@ pub struct DevOptions {
     pub play: Option<String>,
     pub seek: Option<i64>,
     pub lang: Option<String>,
+    pub update_url: Option<String>,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -35,11 +38,16 @@ impl DevOptions {
             play: var("IPTV_PLAY"),
             seek: var("IPTV_SEEK").and_then(|s| s.trim().parse::<i64>().ok()),
             lang: var("IPTV_LANG"),
+            update_url: var("IPTV_UPDATE_URL"),
         }
     }
 
     /// En modo de desarrollo no se guarda la configuración del usuario.
     pub fn active(&self) -> bool {
-        self.demo.is_some() || self.view.is_some() || self.play.is_some() || self.lang.is_some()
+        self.demo.is_some()
+            || self.view.is_some()
+            || self.play.is_some()
+            || self.lang.is_some()
+            || self.update_url.is_some()
     }
 }

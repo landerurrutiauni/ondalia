@@ -7,6 +7,7 @@
   import Play from '@lucide/svelte/icons/play';
   import Plus from '@lucide/svelte/icons/plus';
   import Check from '@lucide/svelte/icons/check';
+  import X from '@lucide/svelte/icons/x';
   import type { Item } from '../lib/api';
   import { app, itemName } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
@@ -16,7 +17,23 @@
     item,
     variant = item.kind === 'live' ? 'channel' : 'poster',
     zap,
-  }: { item: Item; variant?: 'poster' | 'channel'; zap?: Item[] } = $props();
+    progress,
+    note,
+    onpick,
+    onremove,
+  }: {
+    item: Item;
+    variant?: 'poster' | 'channel';
+    zap?: Item[];
+    /** Cuánto se ha visto (0 a 1): barra bajo la carátula. */
+    progress?: number;
+    /** Texto bajo el título («T1:E3 · Quedan 20 min»). */
+    note?: string;
+    /** Qué hace un clic en la carátula (por defecto, abrir la ficha). */
+    onpick?: () => void;
+    /** Botón de quitar (en «Seguir viendo»). */
+    onremove?: () => void;
+  } = $props();
 
   const name = $derived(itemName(item));
   const fav = $derived(app.favorites.has(item.id));
@@ -24,9 +41,12 @@
 </script>
 
 <div class="card {variant}" class:playing={playingNow}>
-  <button class="hit" onclick={() => app.open(item, zap)} aria-label={name}>
+  <button class="hit" onclick={() => (onpick ? onpick() : app.open(item, zap))} aria-label={note ? `${name}, ${note}` : name}>
     <div class="art">
       <Img src={item.logo} title={name} fit={variant === 'channel' ? 'contain' : 'cover'} monogram={variant === 'channel'} />
+      {#if progress != null}
+        <span class="progress"><i style="width:{Math.max(3, progress * 100)}%"></i></span>
+      {/if}
     </div>
   </button>
   <div class="info" aria-hidden="true">
@@ -42,9 +62,16 @@
       >
         {#if fav}<Check size={16} />{:else}<Plus size={16} />{/if}
       </button>
+      {#if onremove}
+        <button class="round small" tabindex="-1" title={t('continue.remove')} onclick={onremove}>
+          <X size={16} />
+        </button>
+      {/if}
     </div>
     <p class="name">{name}</p>
-    {#if item.kind === 'live'}
+    {#if note}
+      <p class="meta">{note}</p>
+    {:else if item.kind === 'live'}
       <p class="meta">{item.num}</p>
     {:else if item.rating || item.year}
       <p class="meta">
@@ -77,8 +104,31 @@
     width: 100%;
     background: #222;
   }
+  .art {
+    position: relative;
+  }
   .poster .art {
     aspect-ratio: 2 / 3;
+  }
+  .progress {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    height: 4px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.3);
+    overflow: hidden;
+  }
+  .progress i {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+  }
+  /* Al pasar el ratón la barra deja sitio a la información. */
+  .card:hover .progress,
+  .card:focus-within .progress {
+    opacity: 0;
   }
   .channel .art {
     aspect-ratio: 16 / 9;

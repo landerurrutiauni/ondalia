@@ -50,9 +50,17 @@ Arriba tienes **Inicio**, **TV en directo**, **Películas**, **Series** y **Mi l
 
 ![Filas de películas y canales](docs/captura-catalogo.jpg)
 
+### Seguir viendo
+
+Si dejas una película o un episodio a medias, aparece en **Seguir viendo**, la primera fila de **Inicio**, con lo que te queda. Al abrirlo sigue donde lo dejaste; en la ficha también tienes **Desde el principio**. En las series, la ficha marca los episodios vistos y el botón principal te lleva al que toca. La **X** de una tarjeta la quita de la fila.
+
 ### Ver la tele
 
 En **TV en directo**, un clic en un canal lo pone en el panel de la derecha, con lo que están echando ahora y lo siguiente (si tu proveedor da la guía). Doble clic, o **Ver en grande**, lo abre a toda ventana. Con las flechas te mueves por la lista e **Intro** lo abre.
+
+La tecla **Retroceso** te devuelve al canal que veías antes, y la categoría **Recientes** guarda los últimos que has visto.
+
+Si tu proveedor da la guía, la pestaña **Guía** la enseña en parrilla: un canal por fila y las próximas horas en horizontal. Pulsa un programa para ver de qué trata, o lo que echan ahora para ponerlo.
 
 ![TV en directo con la guía de programación](docs/captura-tv.jpg)
 
@@ -89,7 +97,16 @@ En las películas y series que traen subtítulos o varios idiomas, el botón de 
 | Botón del altavoz | `M` | Silencia |
 | Botón de audio y subtítulos | `C` | Elige idioma y subtítulos; `C` los quita o los vuelve a poner |
 | Botones de canal (en directo) | `RePág` / `AvPág` | Canal anterior o siguiente |
+| Botón ↶ (en directo) | `Retroceso` | Vuelve al último canal que viste |
 | Flecha de arriba a la izquierda | `Esc` | Sale de pantalla completa, o vuelve atrás |
+
+### Ocultar categorías
+
+En **Ajustes → Categorías y control parental** eliges qué categorías se ven. Lo que ocultes no sale en Inicio, en las búsquedas ni en las listas. Con un **PIN** (de 4 a 8 números) nadie puede volver a mostrarlo sin saberlo.
+
+### Versiones nuevas
+
+Al abrirse, la app pregunta a GitHub cuál es la última versión publicada y te avisa si hay una más nueva (en el menú de tu lista). No envía nada tuyo. Puedes desactivarlo en **Ajustes → Acerca de**.
 
 ### Español o inglés
 
@@ -105,7 +122,7 @@ La app se abre en el idioma de tu Windows. Puedes cambiarlo cuando quieras en **
 
 **Va lento con listas muy grandes.** Desactiva **Ajustes → Imágenes → Mostrar logos y carátulas**: la app deja de descargar las portadas.
 
-**¿Dónde se guardan mis listas?** Solo en tu ordenador, en `%APPDATA%\iptv-rs\data`. Las contraseñas de Xtream se guardan sin cifrar, así que no compartas esa carpeta. Si la app se cierra por un error, ahí queda también un archivo `errores.log` que ayuda a encontrar el fallo.
+**¿Dónde se guardan mis listas?** Solo en tu ordenador, en `%APPDATA%\iptv-rs\data`, junto con lo que has visto (para **Seguir viendo**). Las contraseñas de Xtream se guardan sin cifrar, así que no compartas esa carpeta. Si la app se cierra por un error, ahí queda también un archivo `errores.log` que ayuda a encontrar el fallo.
 
 **¿Hay versión para Mac o Linux?** De momento solo se publica el ejecutable de Windows. En otros sistemas se puede compilar desde el código (ver abajo), aunque el reproductor integrado solo está probado en Windows.
 
@@ -128,7 +145,10 @@ The app starts in your Windows language. Change it at any time in **Settings →
 ### Using it
 
 - Browse **Home**, **Live TV**, **Movies**, **Series** and **My List**. Click a cover for its details, or **+** to save it to My List.
-- In **Live TV**, a click plays the channel in the side panel with what's on now and next. Double-click, or **Watch big**, to fill the window.
+- **Continue watching**, the first row on **Home**, keeps the movies and episodes you left halfway; they pick up where you stopped. A title's page has **Start over**, and a series' page marks the episodes you've seen.
+- In **Live TV**, a click plays the channel in the side panel with what's on now and next. Double-click, or **Watch big**, to fill the window. `Backspace` goes back to the channel you were watching, and **Recent** lists the last ones you watched. If your provider has a guide, the **Guide** tab shows it as a grid.
+- **Settings → Categories and parental control** hides the categories you choose from everywhere in the app. A PIN keeps anyone else from showing them again.
+- When the app opens, it asks GitHub for the latest release and tells you if there's a newer one (in your list menu). Nothing of yours is sent. You can turn it off in **Settings → About**.
 - In **Movies** and **Series**, **Filters** narrows by genre, decade, minimum rating or an actor or director, and sorts by recently added, newest, top rated or A to Z. Click an actor's name on a title's page to see everything they're in. With Xtream accounts, movie casts only come one movie at a time: **Check them all** downloads them once and keeps them.
 - Press `/` or the magnifier to search. Accents don't matter.
 - Movies and series with subtitles or several languages show an **audio and subtitles** button in the player to pick the language and turn subtitles on or off. Your choice carries over to the next episode.
@@ -143,6 +163,7 @@ The app starts in your Windows language. Change it at any time in **Settings →
 | Speaker button | `M` | Mute |
 | Audio and subtitles button | `C` | Pick language and subtitles; `C` turns subtitles off or back on |
 | Channel buttons (live) | `Page Up` / `Page Down` | Previous or next channel |
+| ↶ button (live) | `Backspace` | Back to the last channel you watched |
 | Top-left arrow | `Esc` | Leave full screen, or go back |
 
 ### Troubleshooting
@@ -205,6 +226,7 @@ Con estas variables de entorno se revisa la interfaz sin intervención manual. M
 | `IPTV_PLAY=mini\|large\|full` | Reproduce, sin sonido, el primer elemento de la pantalla en ese tamaño. |
 | `IPTV_SEEK=<segundos>` | Con `IPTV_PLAY`, salta a ese segundo. |
 | `IPTV_LANG=es\|en` | Fuerza el idioma. |
+| `IPTV_UPDATE_URL=<url>` | Comprueba las versiones nuevas en esa dirección en vez de en GitHub (en modo de desarrollo no se comprueba si no). |
 
 ### Estructura
 
@@ -222,6 +244,8 @@ Con estas variables de entorno se revisa la interfaz sin intervención manual. M
 | `src-tauri/src/playback.rs` | Reproductor integrado: estados, errores y controles |
 | `src-tauri/src/player.rs` | Reproductor externo (mpv o VLC en su propia ventana) |
 | `src-tauri/src/settings.rs` | Ajustes en `settings.json`, con importación de los de versiones anteriores |
+| `src-tauri/src/history.rs` | Lo visto (`historial.json`): por dónde va cada película o episodio y los últimos canales |
+| `src-tauri/src/update.rs` | Aviso de versión nueva (pregunta a GitHub por la última publicada) y apertura de enlaces del proyecto |
 | `src-tauri/src/i18n.rs` | Mensajes del backend en los dos idiomas |
 | `src-tauri/src/dev.rs` | Modo de desarrollo |
 | `docs/make_logo.py` | Genera el logo |

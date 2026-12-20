@@ -8,6 +8,7 @@
   import Pencil from '@lucide/svelte/icons/pencil';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import Settings from '@lucide/svelte/icons/settings';
+  import Download from '@lucide/svelte/icons/download';
   import { app, type View } from '../lib/store.svelte';
   import { i18n, t, type TextKey } from '../lib/i18n.svelte';
   import Logo from './Logo.svelte';
@@ -128,6 +129,7 @@
           aria-label={t('menu.open')}
         >
           <Avatar id={src.id} name={src.name} />
+          {#if app.update}<span class="dot" title={t('update.menu', { v: app.update.version })}></span>{/if}
           <span class="caret" class:up={menuOpen}><ChevronDown size={16} /></span>
         </button>
 
@@ -175,6 +177,16 @@
               }}><Plus size={18} /><span class="grow">{t('menu.add')}</span></button
             >
             <hr />
+            {#if app.update}
+              <button
+                class="item update"
+                role="menuitem"
+                onclick={() => {
+                  menuOpen = false;
+                  app.openUpdate();
+                }}><Download size={18} /><span class="grow">{t('update.menu', { v: app.update.version })}</span></button
+              >
+            {/if}
             <button
               class="item"
               role="menuitem"
@@ -285,9 +297,25 @@
     position: relative;
   }
   .profile {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+  /* Aviso de versión nueva sobre el avatar. */
+  .dot {
+    position: absolute;
+    top: -3px;
+    left: 24px;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: var(--accent-hi);
+    box-shadow: 0 0 0 2px #141414;
+  }
+  .item.update {
+    color: var(--accent-hi);
+    font-weight: 650;
   }
   .caret {
     display: grid;

@@ -472,11 +472,19 @@ fn first_image(v: &Value) -> Option<String> {
 }
 
 /// Guía corta (ahora y siguientes) de un canal en directo.
-pub fn short_epg(agent: &Agent, creds: &Creds, stream_id: &str) -> Result<Vec<EpgEntry>, String> {
+/// Programas de un canal, empezando por el que se emite ahora (`limit`, como
+/// mucho).
+pub fn short_epg(
+    agent: &Agent,
+    creds: &Creds,
+    stream_id: &str,
+    limit: usize,
+) -> Result<Vec<EpgEntry>, String> {
+    let limit = limit.to_string();
     let v = creds.api(
         agent,
         Some("get_short_epg"),
-        &[("stream_id", stream_id), ("limit", "6")],
+        &[("stream_id", stream_id), ("limit", &limit)],
     )?;
     let listings = entries(&v["epg_listings"])
         .into_iter()

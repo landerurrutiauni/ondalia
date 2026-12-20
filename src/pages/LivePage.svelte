@@ -10,6 +10,7 @@
   import Check from '@lucide/svelte/icons/check';
   import Maximize2 from '@lucide/svelte/icons/maximize-2';
   import Tv from '@lucide/svelte/icons/tv';
+  import History from '@lucide/svelte/icons/history';
   import { api, type EpgEntry, type Item } from '../lib/api';
   import { app, fold, groupName, itemName } from '../lib/store.svelte';
   import { i18n, t, tn } from '../lib/i18n.svelte';
@@ -17,17 +18,29 @@
   import Img from '../components/Img.svelte';
   import Empty from '../components/Empty.svelte';
   import MiniPlayer from '../player/MiniPlayer.svelte';
+  import Guide from './Guide.svelte';
 
   const ALL = '\u0000all';
   const FAV = '\u0000fav';
+  const RECENT = '\u0000recent';
 
   const lib = $derived(app.lib!);
   let cat = $state(ALL);
   let filter = $state('');
+  /** Lista de canales o guía en parrilla (si la lista trae guía). */
+  let tab = $state<'channels' | 'guide'>('channels');
+  const hasGuide = $derived(lib.byKind.live.some((i) => i.epg));
 
   const favs = $derived(lib.byKind.live.filter((i) => app.favorites.has(i.id)));
+  const recent = $derived(app.recentChannels);
   const base = $derived(
-    cat === ALL ? lib.byKind.live : cat === FAV ? favs : (lib.groups.live.find((g) => g.name === cat)?.items ?? []),
+    cat === ALL
+      ? lib.byKind.live
+      : cat === FAV
+        ? favs
+        : cat === RECENT
+          ? recent
+          : (lib.groups.live.find((g) => g.name === cat)?.items ?? []),
   );
   const channels = $derived.by(() => {
     const words = fold(filter).split(/\s+/).filter(Boolean);
@@ -69,6 +82,16 @@
       return;
     }
     app.play(ch, { layout: big ? 'large' : 'mini', zap: channels });
+  }
+
+  // Retroceso: al último canal visto (en grande ya lo hace el reproductor).
+  function windowKey(e: KeyboardEvent) {
+    if (e.key !== 'Backspace' || e.defaultPrevented) return;
+    if (app.playing && app.layout === 'large') return;
+    if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) return;
+    if (document.querySelector('[role=dialog]')) return;
+    e.preventDefault();
+    app.lastChannel();
   }
 
   function listKey(e: KeyboardEvent) {
@@ -133,16 +156,33 @@
   }
 </script>
 
+<svelte:window onkeydown={windowKey} />
+
 {#if lib.byKind.live.length === 0}
   <Empty title={t('browse.empty', { what: t('what.live') })} body={t('browse.emptyHint')} />
 {:else}
   <div class="live-page">
     <aside class="cats" aria-label={t('browse.categories')}>
       <h1>{t('nav.live')}</h1>
+      {#if hasGuide}
+        <div class="tabs" role="tablist">
+          <button role="tab" aria-selected={tab === 'channels'} class:on={tab === 'channels'} onclick={() => (tab = 'channels')}>
+            {t('live.channelsTab')}
+          </button>
+          <button role="tab" aria-selected={tab === 'guide'} class:on={tab === 'guide'} onclick={() => (tab = 'guide')}>
+            {t('live.guideTab')}
+          </button>
+        </div>
+      {/if}
       <div class="cat-list">
         {#if favs.length}
           <button class:on={cat === FAV} onclick={() => (cat = FAV)}>
             <Star size={16} /><span class="name">{t('live.favorites')}</span><span class="n">{favs.length}</span>
+          </button>
+        {/if}
+        {#if recent.length}
+          <button class:on={cat === RECENT} onclick={() => (cat = RECENT)}>
+            <History size={16} /><span class="name">{t('live.recent')}</span><span class="n">{recent.length}</span>
           </button>
         {/if}
         <button class:on={cat === ALL} onclick={() => (cat = ALL)}>
@@ -156,6 +196,11 @@
       </div>
     </aside>
 
+    {#if tab === 'guide' && hasGuide}
+      <section class="guide-wrap">
+        <Guide channels={base} />
+      </section>
+    {:else}
     <section class="channels">
       <label class="filter">
         <Search size={18} />
@@ -270,6 +315,7 @@
         </div>
       {/if}
     </section>
+    {/if}
   </div>
 {/if}
 
@@ -294,6 +340,34 @@
     letter-spacing: -0.02em;
     margin-bottom: 14px;
     padding-right: 12px;
+  }
+  .tabs {
+    display: flex;
+    gap: 4px;
+    margin: -4px 12px 14px 0;
+    padding: 3px;
+    border-radius: var(--radius);
+    background: #1f1f1f;
+  }
+  .tabs button {
+    flex: 1;
+    padding: 6px 10px;
+    border-radius: 4px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .tabs button:hover {
+    color: #fff;
+  }
+  .tabs button.on {
+    color: #fff;
+    background: #333;
+  }
+  .guide-wrap {
+    grid-column: 2 / 4;
+    min-height: 0;
+    min-width: 0;
   }
   .cat-list {
     flex: 1;

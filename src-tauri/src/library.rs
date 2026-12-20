@@ -197,4 +197,8 @@ pub struct LibraryDto<'a> {
     pub warnings: Vec<String>,
     /// Favoritos de esta fuente.
     pub favorites: Vec<String>,
+    /// Categorías ocultas (`tipo:categoría`).
+    pub hidden: Vec<String>,
+    /// Lo visto en esta lista, lo último primero.
+    pub history: Vec<crate::history::Entry>,
 }

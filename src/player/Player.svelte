@@ -17,6 +17,7 @@
   import SkipForward from '@lucide/svelte/icons/skip-forward';
   import ChevronUp from '@lucide/svelte/icons/chevron-up';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import Undo2 from '@lucide/svelte/icons/undo-2';
   import { api } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
@@ -181,6 +182,11 @@
         e.preventDefault();
         app.zap(1);
         break;
+      case 'Backspace':
+        if (!live) break;
+        e.preventDefault();
+        app.lastChannel();
+        break;
       case 'Escape':
         e.preventDefault();
         if (tracksOpen) tracksOpen = false;
@@ -238,6 +244,11 @@
             </button>
             <button class="icon-btn" onclick={() => app.zap(1)} aria-label={t('player.nextChannel')} title={t('player.nextChannel')}>
               <ChevronDown size={32} />
+            </button>
+          {/if}
+          {#if app.hasLastChannel}
+            <button class="icon-btn" onclick={() => app.lastChannel()} aria-label={t('player.lastChannel')} title={t('player.lastChannel')}>
+              <Undo2 size={28} />
             </button>
           {/if}
         {:else}

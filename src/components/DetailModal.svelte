@@ -6,8 +6,9 @@
   import Play from '@lucide/svelte/icons/play';
   import Plus from '@lucide/svelte/icons/plus';
   import Check from '@lucide/svelte/icons/check';
+  import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import { api, errorText, type Item, type Season, type VodInfo } from '../lib/api';
-  import { app, groupName, itemName } from '../lib/store.svelte';
+  import { app, groupName, itemName, minutesLeft } from '../lib/store.svelte';
   import { t, tn } from '../lib/i18n.svelte';
   import Modal from './Modal.svelte';
   import Img from './Img.svelte';
@@ -37,7 +38,8 @@
         .then((s) => {
           if (!alive) return;
           seasons = s;
-          seasonIdx = Math.max(0, s.findIndex((x) => x.episodes.length > 0));
+          // Se abre en la temporada por la que se va.
+          seasonIdx = app.seriesTarget(it, s)?.season ?? Math.max(0, s.findIndex((x) => x.episodes.length > 0));
         })
         .catch((e) => alive && (error = errorText(e)));
     } else if (it.kind === 'movie' && xtream) {
@@ -71,11 +73,31 @@
   const personKind = $derived(item.kind === 'series' ? 'series' : 'movie');
   const season = $derived(seasons?.[seasonIdx] ?? null);
 
-  function playFirst() {
+  // ---- por dónde se va ---------------------------------------------------
+  // Película: la entrada guardada. Serie: el episodio que toca (el que se
+  // dejó a medias, el siguiente al último visto o el primero).
+  const target = $derived(item.episodes && seasons ? app.seriesTarget(item, seasons) : null);
+  const current = $derived(
+    item.episodes ? (target ? app.entry(item.id, target.season, target.episode) : undefined) : app.entry(item.id),
+  );
+  const resumeMs = $derived(app.resumeAt(current));
+  function code(season: number, episode: number): string {
+    const s = seasons![season];
+    return t('player.episodeShort', { s: s.number || season + 1, e: s.episodes[episode]?.num || episode + 1 });
+  }
+  const playLabel = $derived.by(() => {
+    if (!item.episodes) return resumeMs != null ? t('detail.resume') : t('play');
+    if (!target) return t('play');
+    const c = code(target.season, target.episode);
+    if (resumeMs != null) return t('detail.resumeEp', { code: c });
+    return app.lastEpisode(item.id) ? t('detail.playEp', { code: c }) : t('play');
+  });
+
+  function playMain(fromStart = false) {
     if (item.episodes) {
-      if (seasons && season) app.play(item, { layout: 'large', seasons, season: seasonIdx, episode: 0 });
+      if (seasons && target) app.play(item, { layout: 'large', seasons, ...target, fromStart });
     } else {
-      app.play(item, { layout: 'large' });
+      app.play(item, { layout: 'large', fromStart });
     }
   }
 
@@ -100,13 +122,24 @@
     <div class="hero-content">
       <h2>{name}</h2>
       <div class="actions">
-        <button class="btn primary" onclick={playFirst} disabled={!!item.episodes && !season}>
-          <Play size={24} fill="currentColor" strokeWidth={0} />{t('play')}
+        <button class="btn primary" onclick={() => playMain()} disabled={!!item.episodes && !target}>
+          <Play size={24} fill="currentColor" strokeWidth={0} />{playLabel}
         </button>
+        {#if resumeMs != null}
+          <button class="btn secondary" onclick={() => playMain(true)}>
+            <RotateCcw size={20} />{t('detail.fromStart')}
+          </button>
+        {/if}
         <button class="round" onclick={() => app.toggleFavorite(item)} aria-label={fav ? t('mylist.remove') : t('mylist.add')} title={fav ? t('mylist.remove') : t('mylist.add')}>
           {#if fav}<Check size={22} />{:else}<Plus size={22} />{/if}
         </button>
       </div>
+      {#if resumeMs != null && current && current.len > 0}
+        <div class="resume">
+          <span class="bar"><i style="width:{(current.pos / current.len) * 100}%"></i></span>
+          <span>{t('continue.left', { n: minutesLeft(current) })}</span>
+        </div>
+      {/if}
     </div>
   </div>
 
@@ -154,17 +187,23 @@
         {:else if season}
           <ol>
             {#each season.episodes as ep, i}
+              {@const seen = app.entry(item.id, seasonIdx, i)}
               <li>
                 <button class="ep" onclick={() => app.play(item, { layout: 'large', seasons: seasons!, season: seasonIdx, episode: i })}>
                   <span class="idx">{ep.num || i + 1}</span>
                   <span class="thumb">
                     <Img src={ep.image || backdrop || item.logo} title="" />
                     <span class="play-ico"><Play size={22} fill="currentColor" strokeWidth={0} /></span>
+                    {#if seen && !seen.done && seen.len > 0}
+                      <span class="ep-bar"><i style="width:{Math.max(3, (seen.pos / seen.len) * 100)}%"></i></span>
+                    {/if}
                   </span>
                   <span class="ep-text">
                     <span class="ep-head">
                       <strong>{ep.title || t('detail.episode', { n: ep.num || i + 1 })}</strong>
-                      {#if ep.duration}<span class="dur">{ep.duration}</span>{/if}
+                      {#if seen?.done}
+                        <span class="watched"><Check size={14} strokeWidth={3} />{t('detail.watched')}</span>
+                      {:else if ep.duration}<span class="dur">{ep.duration}</span>{/if}
                     </span>
                     {#if ep.plot}<span class="ep-plot">{ep.plot}</span>{/if}
                   </span>
@@ -248,6 +287,45 @@
     align-items: center;
     gap: 10px;
     margin-top: 22px;
+  }
+  .resume {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 14px;
+    font-size: 0.9rem;
+    color: var(--text-2);
+  }
+  .resume .bar,
+  .ep-bar {
+    height: 4px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.3);
+    overflow: hidden;
+  }
+  .resume .bar {
+    width: 220px;
+  }
+  .resume i,
+  .ep-bar i {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+  }
+  .ep-bar {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: 6px;
+  }
+  .watched {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    font-size: 0.85rem;
+    font-weight: 650;
+    color: var(--ok);
   }
 
   .body {

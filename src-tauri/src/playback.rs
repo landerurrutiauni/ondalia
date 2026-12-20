@@ -28,6 +28,8 @@ pub struct Media {
     pub item_id: Option<String>,
     pub url: String,
     pub headers: StreamHeaders,
+    /// Empezar en este punto (milisegundos), para seguir por donde se dejó.
+    pub start_ms: Option<i64>,
 }
 
 enum Phase {
@@ -154,6 +156,9 @@ impl Session {
         }
         if let Some(r) = &self.media.headers.referrer {
             options.push(format!(":http-referrer={r}"));
+        }
+        if let Some(ms) = self.media.start_ms.filter(|ms| *ms > 0 && !self.media.live) {
+            options.push(format!(":start-time={:.3}", ms as f64 / 1000.0));
         }
         self.started = Instant::now();
         self.volume_applied = false;

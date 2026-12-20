@@ -7,6 +7,7 @@
 
 mod commands;
 mod dev;
+mod history;
 mod i18n;
 mod library;
 mod m3u;
@@ -16,6 +17,7 @@ mod people;
 mod playback;
 mod player;
 mod settings;
+mod update;
 mod util;
 mod video;
 mod vlc;
@@ -115,6 +117,8 @@ fn main() {
             commands::init,
             commands::set_lang,
             commands::update_settings,
+            commands::check_update,
+            commands::open_link,
             commands::detect_players,
             commands::save_source,
             commands::parse_xtream_link,
@@ -123,11 +127,17 @@ fn main() {
             commands::pick_m3u_file,
             commands::load_library,
             commands::toggle_favorite,
+            commands::history_put,
+            commands::history_remove,
+            commands::set_hidden,
+            commands::check_pin,
+            commands::set_pin,
             commands::series_info,
             commands::vod_info,
             commands::people_known,
             commands::people_fetch,
             commands::short_epg,
+            commands::epg_grid,
             commands::player_open,
             commands::player_rect,
             commands::player_pause,

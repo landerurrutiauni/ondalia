@@ -49,6 +49,32 @@ export interface LibraryData {
   account: Account | null;
   warnings: string[];
   favorites: string[];
+  /** Categorías ocultas, como `tipo:categoría`. */
+  hidden: string[];
+  /** Lo visto en esta lista, lo último primero. */
+  history: HistoryEntry[];
+}
+
+/** Por dónde va una película o un episodio, o un canal visto. */
+export interface HistoryEntry {
+  item: string;
+  season?: number;
+  episode?: number;
+  /** «temporada:episodio» tal como los numera la serie («1:3»). */
+  label?: string;
+  /** Posición y duración en milisegundos (0 en los canales). */
+  pos: number;
+  len: number;
+  done: boolean;
+  /** Episodio visto que tiene otro detrás. */
+  more: boolean;
+  /** Segundos Unix. */
+  at: number;
+}
+
+export interface Update {
+  version: string;
+  url: string;
 }
 
 export interface Source {
@@ -68,6 +94,7 @@ export interface DevOptions {
   play: string | null;
   seek: number | null;
   lang: string | null;
+  updateUrl: string | null;
 }
 
 export interface InitData {
@@ -82,6 +109,8 @@ export interface InitData {
   showLogos: boolean;
   volume: number;
   muted: boolean;
+  checkUpdates: boolean;
+  hasPin: boolean;
   detected: { mpv: string | null; vlc: string | null };
   engine: { ok: boolean; version: string | null; error: string | null };
   dev: DevOptions;
@@ -161,6 +190,8 @@ export interface PlayRequest {
   episode?: number;
   title: string;
   subtitle: string;
+  /** Seguir por donde se dejó (milisegundos). */
+  startMs?: number;
 }
 
 export interface Rect {
@@ -185,7 +216,10 @@ export const api = {
     playerPath?: string;
     userAgent?: string;
     showLogos?: boolean;
+    checkUpdates?: boolean;
   }) => invoke<void>('update_settings', { patch }),
+  checkUpdate: () => invoke<Update | null>('check_update'),
+  openLink: (url: string) => invoke<void>('open_link', { url }),
   detectPlayers: () => invoke<{ mpv: string | null; vlc: string | null }>('detect_players'),
 
   saveSource: (form: SourceForm) => invoke<Source>('save_source', { form }),
@@ -197,11 +231,17 @@ export const api = {
 
   loadLibrary: (sourceId: string) => invoke<LibraryData>('load_library', { sourceId }),
   toggleFavorite: (itemId: string) => invoke<boolean>('toggle_favorite', { itemId }),
+  historyPut: (entry: HistoryEntry) => invoke<void>('history_put', { entry }),
+  historyRemove: (itemId: string) => invoke<void>('history_remove', { itemId }),
+  setHidden: (groups: string[], pin: string | null) => invoke<void>('set_hidden', { groups, pin }),
+  checkPin: (pin: string) => invoke<boolean>('check_pin', { pin }),
+  setPin: (current: string | null, next: string | null) => invoke<void>('set_pin', { current, new: next }),
   seriesInfo: (itemId: string) => invoke<Season[]>('series_info', { itemId }),
   vodInfo: (itemId: string) => invoke<VodInfo>('vod_info', { itemId }),
   peopleKnown: () => invoke<Record<string, People>>('people_known'),
   peopleFetch: (ids: string[], last: boolean) => invoke<Record<string, People>>('people_fetch', { ids, last }),
   shortEpg: (itemId: string) => invoke<EpgEntry[]>('short_epg', { itemId }),
+  epgGrid: (itemIds: string[]) => invoke<Record<string, EpgEntry[]>>('epg_grid', { itemIds }),
 
   playerOpen: (req: PlayRequest) => invoke<void>('player_open', { req }),
   playerRect: (rect: Rect | null) => invoke<void>('player_rect', { rect }),
