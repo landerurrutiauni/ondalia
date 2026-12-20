@@ -355,6 +355,13 @@ pub fn open_link(url: String) -> Result<(), String> {
     update::open(&url)
 }
 
+/// La interfaz ya ha apuntado por dónde iba: se cierra la ventana (ver
+/// `on_close_requested` en `main.rs`).
+#[tauri::command]
+pub async fn app_close(window: tauri::Window) {
+    let _ = window.close();
+}
+
 #[tauri::command]
 pub fn detect_players(state: State<'_, AppState>) -> DetectedDto {
     let d = Detected::scan();

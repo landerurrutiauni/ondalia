@@ -25,6 +25,7 @@ mod xtream;
 
 use std::io::Write as _;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tauri::{Emitter, Manager};
@@ -60,6 +61,28 @@ fn install_panic_log() {
         }
         default_hook(info);
     }));
+}
+
+/// Lo que se espera a la interfaz al cerrar con algo puesto.
+const CLOSE_GRACE: Duration = Duration::from_millis(1500);
+static CLOSING: AtomicBool = AtomicBool::new(false);
+
+/// Al cerrar la ventana con algo reproduciéndose, la interfaz apunta antes
+/// por dónde iba («Seguir viendo»; si no, se perderían hasta 15 s) y luego
+/// llama a `app_close`. Si no contesta a tiempo, se cierra igual, y un
+/// segundo intento de cerrar ya no espera.
+fn on_close_requested(window: &tauri::Window, api: &tauri::CloseRequestApi) {
+    let playing = lock(&window.state::<AppState>().session).is_some();
+    if window.label() != "main" || !playing || CLOSING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    api.prevent_close();
+    let _ = window.emit("closing", ());
+    let window = window.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(CLOSE_GRACE);
+        let _ = window.close();
+    });
 }
 
 /// Cuenta a la interfaz cómo va el reproductor, varias veces por segundo.
@@ -113,12 +136,18 @@ fn main() {
             spawn_player_ticker(app.handle().clone());
             Ok(())
         })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                on_close_requested(window, api);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             commands::init,
             commands::set_lang,
             commands::update_settings,
             commands::check_update,
             commands::open_link,
+            commands::app_close,
             commands::detect_players,
             commands::save_source,
             commands::parse_xtream_link,

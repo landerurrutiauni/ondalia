@@ -5,6 +5,7 @@ import { SvelteSet } from 'svelte/reactivity';
 import {
   api,
   errorText,
+  onAppClosing,
   onPlayerStatus,
   type Account,
   type HistoryEntry,
@@ -228,6 +229,13 @@ class AppState {
       this.status = s;
       this.noteProgress(s);
     });
+    onAppClosing(async () => {
+      try {
+        await this.saveBeforeClose();
+      } finally {
+        api.appClose().catch(() => {});
+      }
+    }).catch(() => {});
     getCurrentWindow()
       .onResized(async () => {
         this.fullscreen = await getCurrentWindow().isFullscreen();
@@ -536,9 +544,9 @@ class AppState {
     return { season: first, episode: 0 };
   }
 
-  private put(entry: HistoryEntry) {
+  private put(entry: HistoryEntry): Promise<void> {
     this.history = [entry, ...this.history.filter((e) => !sameEntry(e, entry))];
-    api.historyPut(entry).catch(() => {});
+    return api.historyPut(entry).catch(() => {});
   }
 
   /** Apunta por dónde va lo que suena: cada 15 s de vídeo, al pausar y al acabar. */
@@ -586,7 +594,15 @@ class AppState {
     this.seen = null;
   }
 
-  private saveProgress(p: Playing, pos: number, len: number) {
+  /** Al cerrar la app con algo puesto: por dónde iba, al segundo. */
+  private async saveBeforeClose() {
+    const seen = this.seen;
+    if (seen && seen.of === this.playing && seen.of.item.kind !== 'live' && seen.time > 0) {
+      await this.saveProgress(seen.of, seen.time, seen.length);
+    }
+  }
+
+  private saveProgress(p: Playing, pos: number, len: number): Promise<void> | undefined {
     const ep = p.req.season != null && p.req.episode != null;
     // Lo que apenas se ha empezado no se apunta (y si se volvió a empezar
     // sin querer, se conserva por dónde se iba).
@@ -598,7 +614,7 @@ class AppState {
       const e = s?.episodes[p.req.episode!];
       if (s && e) label = `${s.number || p.req.season! + 1}:${e.num || p.req.episode! + 1}`;
     }
-    this.put({
+    return this.put({
       item: p.item.id,
       season: p.req.season,
       episode: p.req.episode,

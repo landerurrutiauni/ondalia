@@ -220,6 +220,7 @@ export const api = {
   }) => invoke<void>('update_settings', { patch }),
   checkUpdate: () => invoke<Update | null>('check_update'),
   openLink: (url: string) => invoke<void>('open_link', { url }),
+  appClose: () => invoke<void>('app_close'),
   detectPlayers: () => invoke<{ mpv: string | null; vlc: string | null }>('detect_players'),
 
   saveSource: (form: SourceForm) => invoke<Source>('save_source', { form }),
@@ -255,6 +256,11 @@ export const api = {
   playerRetry: () => invoke<void>('player_retry'),
   playExternal: (req: PlayRequest) => invoke<string>('play_external', { req }),
 };
+
+/** Se va a cerrar la app con algo puesto: hay que llamar a `api.appClose()`. */
+export function onAppClosing(cb: () => void): Promise<UnlistenFn> {
+  return listen('closing', () => cb());
+}
 
 export function onPlayerStatus(cb: (s: PlayerStatus) => void): Promise<UnlistenFn> {
   return listen<PlayerStatus>('player', (e) => cb(e.payload));
