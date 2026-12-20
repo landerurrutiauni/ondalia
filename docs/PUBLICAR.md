@@ -78,9 +78,9 @@ El instalador y la app suelta salen firmados. El programa que el instalador copi
 
 ## 3. Publicar en winget
 
-Con winget, Ondalia se instala con `winget install landerurrutiauni.Ondalia` y se actualiza con `winget upgrade`. winget usa el instalador, así que hace falta una versión publicada que lo tenga.
+Con winget, Ondalia se instala con `winget install Ondalia.Ondalia` y se actualiza con `winget upgrade`. winget usa el instalador, así que hace falta una versión publicada que lo tenga.
 
-El identificador es `landerurrutiauni.Ondalia`, a juego con el editor que lleva el instalador (`publisher` en `src-tauri/tauri.conf.json`). Si prefieres otro nombre, hay que cambiar los dos antes del primer envío: luego ya no se cambia fácilmente.
+El identificador es `Ondalia.Ondalia` (editor y app), a juego con el editor que lleva el instalador desde la 0.5.3 (`publisher` en `src-tauri/tauri.conf.json`). Después del primer envío ya no se cambia fácilmente. También se puede instalar escribiendo solo `winget install ondalia`.
 
 ### La primera vez, a mano
 
@@ -96,15 +96,15 @@ El identificador es `landerurrutiauni.Ondalia`, a juego con el editor que lleva 
    komac token add
    ```
 
-3. Prepara los manifiestos de la versión publicada (cambia `0.5.2` por la que sea):
+3. Prepara los manifiestos de la versión publicada (cambia `0.5.3` por la que sea):
 
    ```powershell
-   komac new landerurrutiauni.Ondalia --version 0.5.2 --urls https://github.com/landerurrutiauni/ondalia/releases/download/v0.5.2/Ondalia-setup-windows-x64.exe --license MIT --license-url https://github.com/landerurrutiauni/ondalia/blob/main/LICENSE --package-url https://github.com/landerurrutiauni/ondalia --output manifests --exit
+   komac new Ondalia.Ondalia --version 0.5.3 --urls https://github.com/landerurrutiauni/ondalia/releases/download/v0.5.3/Ondalia-setup-windows-x64.exe --license MIT --license-url https://github.com/landerurrutiauni/ondalia/blob/main/LICENSE --package-url https://github.com/landerurrutiauni/ondalia --output manifests --exit
    ```
 
    Komac lee casi todo del instalador y pregunta lo que falte; la descripción corta, en inglés, puede ser «IPTV player for M3U playlists and Xtream Codes accounts». Con `--exit` guarda los manifiestos en `manifests` sin enviar nada todavía.
 
-4. Ondalia necesita VLC. Abre el archivo `landerurrutiauni.Ondalia.installer.yaml` que ha creado Komac y añade, al mismo nivel que `Installers:`, estas líneas para que winget instale VLC si no está:
+4. Ondalia necesita VLC. Abre el archivo `Ondalia.Ondalia.installer.yaml` que ha creado Komac y añade, al mismo nivel que `Installers:`, estas líneas para que winget instale VLC si no está:
 
    ```yaml
    Dependencies:
@@ -132,13 +132,13 @@ El identificador es `landerurrutiauni.Ondalia`, a juego con el editor que lleva 
    komac submit <carpeta de la versión>
    ```
 
-Unos robots instalan y analizan la app, y luego la revisa una persona. Puede tardar unos días. Si te piden algo en la *pull request*, contesta en 5 días; si no, se cierra sola a los 8. Cuando la acepten, `winget install landerurrutiauni.Ondalia` funciona en unas horas.
+Unos robots instalan y analizan la app, y luego la revisa una persona. Puede tardar unos días. Si te piden algo en la *pull request*, contesta en 5 días; si no, se cierra sola a los 8. Cuando la acepten, `winget install Ondalia.Ondalia` funciona en unas horas.
 
 ### Las siguientes versiones, solas
 
 1. Haz un *fork* de [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) en tu cuenta.
 2. Crea otro token **clásico** con los permisos `public_repo` y `workflow`, y guárdalo en GitHub como **secreto** `WINGET_TOKEN`.
-3. Crea la **variable** `WINGET_IDENTIFIER` con el valor `landerurrutiauni.Ondalia`.
+3. Crea la **variable** `WINGET_IDENTIFIER` con el valor `Ondalia.Ondalia`.
 
 Desde entonces, al publicar cada versión el trabajo **winget** del flujo abre la *pull request* con el nuevo instalador, usando [winget-releaser](https://github.com/vedantmgoyal9/winget-releaser). La dependencia de VLC se mantiene, porque parte de la versión anterior.
 

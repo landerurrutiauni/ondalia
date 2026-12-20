@@ -30,7 +30,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
-    "publisher": "landerurrutiauni",
+    "publisher": "Ondalia",
     "homepage": "https://github.com/landerurrutiauni/ondalia",
     "icon": [
       "icons/32x32.png",
