@@ -1,0 +1,156 @@
+# Publicar Ondalia
+
+Cómo se publica una versión, cómo se activa la firma con SignPath y cómo se publica en winget. Las dos últimas están preparadas en [`release.yml`](../.github/workflows/release.yml), pero no hacen nada hasta que se crean las variables de GitHub que se explican aquí.
+
+Los tokens y claves van siempre en **GitHub → el repositorio → Settings → Secrets and variables → Actions**: nunca en el código ni pegados en un chat.
+
+## 1. Publicar una versión
+
+1. Cambia el número de versión en `package.json`, `package-lock.json` (dos sitios), `src-tauri/Cargo.toml` y `src-tauri/Cargo.lock`.
+2. Haz el commit y crea la etiqueta con el mismo número: `git tag -a v0.5.2 -m v0.5.2`.
+3. Sube las dos cosas: `git push origin main` y `git push origin v0.5.2`.
+
+El flujo comprueba que la etiqueta coincide con `package.json`, pasa los tests, compila y publica la versión con dos archivos:
+
+| Archivo | Qué es |
+| --- | --- |
+| `Ondalia-setup-windows-x64.exe` | El instalador: se instala para el usuario, sin permisos de administrador, con acceso en el menú Inicio y desinstalador. |
+| `Ondalia-windows-x64.exe` | La app suelta, en un único archivo, para quien no quiera instalar nada. |
+
+## 2. Firmar los ejecutables con SignPath
+
+[SignPath Foundation](https://signpath.org) firma gratis los programas de código abierto. El certificado está a nombre de «SignPath Foundation», que es lo que Windows mostrará como editor. Con la firma, el aviso «Windows protegió su PC» suele desaparecer con el tiempo, a medida que los ejecutables firmados ganan reputación.
+
+### Antes de pedirlo
+
+- **Verificación en dos pasos** activada en GitHub (y luego también en SignPath). Es obligatoria.
+- **Una versión publicada con el instalador.** SignPath pide que el proyecto ya esté publicado tal y como se va a firmar.
+- **Lo que ya está hecho en el repositorio:** licencia MIT, la sección [Code signing policy](../README.md#code-signing-policy) con los responsables, la de [privacidad](../README.md#privacidad), las versiones compiladas en GitHub Actions y los datos que exigen en los ejecutables (nombre «Ondalia» y la misma versión en los dos archivos).
+
+### Pedirlo
+
+Rellena el formulario de [signpath.org/apply](https://signpath.org/apply) con:
+
+- Repositorio: `https://github.com/landerurrutiauni/ondalia`
+- Página de descarga: `https://github.com/landerurrutiauni/ondalia/releases`
+- Sistema de compilación: GitHub Actions (`.github/workflows/release.yml`)
+- Qué se firma: dos ejecutables de Windows, la app y su instalador NSIS.
+
+Deciden ellos y no hay recurso: piden que el programa tenga algo de reputación (descargas, estrellas, tiempo publicado), así que con un proyecto nuevo pueden decir que no o pedir que esperes.
+
+### Si te aceptan: configurarlo
+
+En la web de SignPath:
+
+1. Activa la verificación en dos pasos.
+2. **Trusted Build Systems:** añade el predefinido **GitHub.com** a la organización y vincúlalo al proyecto. Instala la [SignPath GitHub App](https://github.com/apps/signpath) con acceso al repositorio `ondalia`.
+3. **Proyecto:** con el *slug* `ondalia`. Si tiene otro, crea en GitHub la variable `SIGNPATH_PROJECT_SLUG` con ese valor.
+4. **Artifact configuration** (la predeterminada del proyecto): pega esta. Firma los dos ejecutables y exige que se llamen «Ondalia» y lleven la versión de la etiqueta, como piden sus normas.
+
+   ```xml
+   <?xml version="1.0" encoding="utf-8"?>
+   <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+     <parameters>
+       <parameter name="version" required="true" />
+     </parameters>
+     <zip-file>
+       <pe-file-set product-name="Ondalia" product-version="${version}">
+         <include path="Ondalia-windows-x64.exe" />
+         <include path="Ondalia-setup-windows-x64.exe" />
+         <for-each>
+           <authenticode-sign />
+         </for-each>
+       </pe-file-set>
+     </zip-file>
+   </artifact-configuration>
+   ```
+
+5. **Signing policy:** la de publicación, con el *slug* `release-signing` y tú como aprobador. Si tiene otro *slug*, crea la variable `SIGNPATH_POLICY_SLUG`.
+6. **Token:** crea un token de API con permiso para enviar firmas (*submitter*) en esa política. En GitHub, guárdalo como **secreto** `SIGNPATH_API_TOKEN`.
+7. En GitHub, crea la **variable** `SIGNPATH_ORGANIZATION_ID` con el identificador de tu organización de SignPath (está en su configuración). Desde ese momento, las versiones se firman.
+8. Añade al README, en la sección «Code signing policy», la frase que exigen: «Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/)». Se puede hacer en el mismo cambio que la siguiente versión.
+
+### En cada versión
+
+Al subir la etiqueta, el flujo se para en **Firmar con SignPath** y espera a que apruebes la firma en la web de SignPath (te llega un aviso). Tienes una hora; si no, el paso falla, no se publica nada y basta con volver a lanzar el flujo. Antes de publicar, el flujo comprueba que los dos archivos estén bien firmados.
+
+El instalador y la app suelta salen firmados. El programa que el instalador copia en el ordenador no: SignPath no puede abrir un instalador NSIS para firmar lo que lleva dentro. Para eso haría falta firmar en dos tandas, con dos aprobaciones en cada versión.
+
+## 3. Publicar en winget
+
+Con winget, Ondalia se instala con `winget install landerurrutiauni.Ondalia` y se actualiza con `winget upgrade`. winget usa el instalador, así que hace falta una versión publicada que lo tenga.
+
+El identificador es `landerurrutiauni.Ondalia`, a juego con el editor que lleva el instalador (`publisher` en `src-tauri/tauri.conf.json`). Si prefieres otro nombre, hay que cambiar los dos antes del primer envío: luego ya no se cambia fácilmente.
+
+### La primera vez, a mano
+
+1. Instala Komac, la herramienta que prepara y envía los manifiestos:
+
+   ```powershell
+   winget install komac
+   ```
+
+2. En GitHub, crea un token **clásico** (Settings → Developer settings → Personal access tokens → Tokens (classic)) con el permiso `public_repo`, y dáselo a Komac (te lo pide y lo guarda):
+
+   ```powershell
+   komac token add
+   ```
+
+3. Prepara los manifiestos de la versión publicada (cambia `0.5.2` por la que sea):
+
+   ```powershell
+   komac new landerurrutiauni.Ondalia --version 0.5.2 --urls https://github.com/landerurrutiauni/ondalia/releases/download/v0.5.2/Ondalia-setup-windows-x64.exe --license MIT --license-url https://github.com/landerurrutiauni/ondalia/blob/main/LICENSE --package-url https://github.com/landerurrutiauni/ondalia --output manifests --exit
+   ```
+
+   Komac lee casi todo del instalador y pregunta lo que falte; la descripción corta, en inglés, puede ser «IPTV player for M3U playlists and Xtream Codes accounts». Con `--exit` guarda los manifiestos en `manifests` sin enviar nada todavía.
+
+4. Ondalia necesita VLC. Abre el archivo `landerurrutiauni.Ondalia.installer.yaml` que ha creado Komac y añade, al mismo nivel que `Installers:`, estas líneas para que winget instale VLC si no está:
+
+   ```yaml
+   Dependencies:
+     PackageDependencies:
+     - PackageIdentifier: VideoLAN.VLC
+   ```
+
+5. Pruébalo en tu ordenador. El primer comando necesita PowerShell como administrador; la carpeta es la que ha creado Komac dentro de `manifests`:
+
+   ```powershell
+   winget settings --enable LocalManifestFiles
+   ```
+
+   ```powershell
+   winget validate --manifest <carpeta de la versión>
+   ```
+
+   ```powershell
+   winget install --manifest <carpeta de la versión>
+   ```
+
+6. Envíalo. Komac abre una *pull request* en `microsoft/winget-pkgs`:
+
+   ```powershell
+   komac submit <carpeta de la versión>
+   ```
+
+Unos robots instalan y analizan la app, y luego la revisa una persona. Puede tardar unos días. Si te piden algo en la *pull request*, contesta en 5 días; si no, se cierra sola a los 8. Cuando la acepten, `winget install landerurrutiauni.Ondalia` funciona en unas horas.
+
+### Las siguientes versiones, solas
+
+1. Haz un *fork* de [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) en tu cuenta.
+2. Crea otro token **clásico** con los permisos `public_repo` y `workflow`, y guárdalo en GitHub como **secreto** `WINGET_TOKEN`.
+3. Crea la **variable** `WINGET_IDENTIFIER` con el valor `landerurrutiauni.Ondalia`.
+
+Desde entonces, al publicar cada versión el trabajo **winget** del flujo abre la *pull request* con el nuevo instalador, usando [winget-releaser](https://github.com/vedantmgoyal9/winget-releaser). La dependencia de VLC se mantiene, porque parte de la versión anterior.
+
+Cuando esté aceptada, conviene añadir al README la forma de instalarla con winget.
+
+## Resumen de variables y secretos
+
+| Nombre | Tipo | Para qué |
+| --- | --- | --- |
+| `SIGNPATH_ORGANIZATION_ID` | Variable | Activa la firma. |
+| `SIGNPATH_API_TOKEN` | Secreto | Token de SignPath para enviar las firmas. |
+| `SIGNPATH_PROJECT_SLUG` | Variable (opcional) | Si el proyecto de SignPath no se llama `ondalia`. |
+| `SIGNPATH_POLICY_SLUG` | Variable (opcional) | Si la política no se llama `release-signing`. |
+| `WINGET_IDENTIFIER` | Variable | Activa el envío a winget. |
+| `WINGET_TOKEN` | Secreto | Token clásico para abrir las *pull requests* en winget. |

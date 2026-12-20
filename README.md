@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest/download/Ondalia-windows-x64.exe"><b>Descargar Ondalia para Windows</b></a>
+  <a href="../../releases/latest/download/Ondalia-setup-windows-x64.exe"><b>Descargar Ondalia para Windows</b></a>
   &nbsp;·&nbsp;
   <a href="../../releases">Todas las versiones</a>
   &nbsp;·&nbsp;
@@ -27,9 +27,11 @@
 
 Ondalia reproduce el vídeo con el motor de [VLC](https://www.videolan.org/vlc/). Instálalo una vez, en su versión de **64 bits** (la que ofrece la web por defecto), y ya está: no hace falta abrirlo nunca.
 
-### 2. Descarga Ondalia y ábrela
+### 2. Instala Ondalia
 
-Descarga [`Ondalia-windows-x64.exe`](../../releases/latest/download/Ondalia-windows-x64.exe) y haz doble clic. No se instala: es un único archivo que puedes guardar donde quieras, por ejemplo en el escritorio.
+Descarga el instalador, [`Ondalia-setup-windows-x64.exe`](../../releases/latest/download/Ondalia-setup-windows-x64.exe), y ábrelo. Se instala solo para tu usuario, sin pedir permisos de administrador, y aparece en el menú Inicio. Para quitarla: **Configuración de Windows → Aplicaciones → Ondalia → Desinstalar**.
+
+¿Prefieres no instalar nada? Descarga [`Ondalia-windows-x64.exe`](../../releases/latest/download/Ondalia-windows-x64.exe): es la app en un único archivo que puedes guardar donde quieras. Para quitarla, borra el archivo.
 
 La primera vez, Windows puede mostrar el aviso **«Windows protegió su PC»**. Sale con los programas que no tienen una firma digital de pago, como este. Pulsa **Más información** y después **Ejecutar de todas formas**. No vuelve a salir.
 
@@ -137,7 +139,7 @@ Ondalia is an IPTV player for Windows that brings your channels, movies and seri
 ### Getting started
 
 1. **Install [VLC](https://www.videolan.org/vlc/)**, the 64-bit version (the website's default). Ondalia uses its engine to play video; you never need to open VLC itself.
-2. **Download [`Ondalia-windows-x64.exe`](../../releases/latest/download/Ondalia-windows-x64.exe)** and double-click it. There's nothing to install. If Windows shows **"Windows protected your PC"**, click **More info** and then **Run anyway**. This happens with apps that don't have a paid code-signing certificate, and only the first time.
+2. **Download the installer, [`Ondalia-setup-windows-x64.exe`](../../releases/latest/download/Ondalia-setup-windows-x64.exe)**, and open it. It installs for your user only, without administrator rights, and adds Ondalia to the Start menu; uninstall it from **Windows Settings → Apps**. If you'd rather not install anything, download [`Ondalia-windows-x64.exe`](../../releases/latest/download/Ondalia-windows-x64.exe) instead: the whole app in one file you can keep anywhere, and delete to remove it. If Windows shows **"Windows protected your PC"**, click **More info** and then **Run anyway**. This happens with apps that don't have a paid code-signing certificate, and only the first time.
 3. **Add your list**: paste your M3U link (or pick the `.m3u` file), or enter your Xtream server, username and password. A `get.php?username=...&password=...` link pasted into "Server" fills in the rest.
 
 The app starts in your Windows language. Change it at any time in **Settings → Language**.
@@ -175,6 +177,29 @@ The app starts in your Windows language. Change it at any time in **Settings →
 
 ---
 
+<h2 id="privacidad">Privacidad / Privacy</h2>
+
+Ondalia no tiene cuentas, anuncios ni estadísticas de uso. Solo se conecta a:
+
+- Los servidores de las listas y cuentas que añades tú, y a las direcciones de logos, carátulas y guía de programación que vienen en ellas.
+- GitHub, al abrirse, para saber si hay una versión nueva. La petición solo lleva la versión de la app, y se puede desactivar en **Ajustes → Acerca de**.
+
+Tus listas, contraseñas e historial se quedan en tu ordenador. El vídeo lo reproduce el VLC que tienes instalado, sin conectarse a ningún otro sitio.
+
+Ondalia has no accounts, ads or usage analytics. It only connects to the servers of the playlists and accounts you add (and to the logo, artwork and TV guide addresses they contain), and to GitHub when it starts, to check for a new version: that request only carries the app's version and can be turned off in **Settings → About**. Your lists, passwords and history stay on your computer. Apart from that, this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+
+<h2 id="code-signing-policy">Code signing policy</h2>
+
+Los ejecutables de cada versión se compilan en GitHub Actions a partir de este repositorio, con el flujo [`release.yml`](.github/workflows/release.yml), y se publican en [Versiones](../../releases).
+
+Every release is built from this repository by GitHub Actions ([`release.yml`](.github/workflows/release.yml)) and published on the [Releases](../../releases) page.
+
+- Committers and reviewers: [landerurrutiauni](https://github.com/landerurrutiauni)
+- Approvers: [landerurrutiauni](https://github.com/landerurrutiauni)
+- Privacy policy: see [Privacidad / Privacy](#privacidad)
+
+---
+
 ## Para desarrolladores / For developers
 
 Ondalia es una app [Tauri 2](https://tauri.app): la interfaz está hecha con [Svelte 5](https://svelte.dev) y TypeScript, y todo lo demás (listas M3U, API de Xtream, ajustes y reproducción) en Rust. El vídeo lo pinta libVLC (VLC 3), cargado en tiempo de ejecución, en una ventana nativa que queda debajo de la interfaz web. El sistema visual está descrito en [`docs/DESIGN.md`](docs/DESIGN.md).
@@ -199,7 +224,7 @@ npm run tauri dev
 npx tauri build --no-bundle
 ```
 
-Queda en `src-tauri/target/release/ondalia.exe`, con la interfaz dentro: es un único archivo.
+Queda en `src-tauri/target/release/ondalia.exe`, con la interfaz dentro: es un único archivo. Con `npx tauri build` se crea además el instalador, en `src-tauri/target/release/bundle/nsis/`.
 
 Comprobaciones (las mismas que pasa el flujo de CI):
 
@@ -213,7 +238,9 @@ cargo test
 
 ### Publicar una versión
 
-Al subir una etiqueta `vX.Y.Z`, el flujo [`release.yml`](.github/workflows/release.yml) pasa los tests, compila el ejecutable y lo publica como `Ondalia-windows-x64.exe` en una nueva versión de GitHub. El nombre no cambia entre versiones, así que el enlace de descarga de este README siempre lleva a la última.
+Al subir una etiqueta `vX.Y.Z`, el flujo [`release.yml`](.github/workflows/release.yml) pasa los tests, compila la app y publica una nueva versión de GitHub con el instalador (`Ondalia-setup-windows-x64.exe`) y la app suelta (`Ondalia-windows-x64.exe`). Los nombres no cambian entre versiones, así que los enlaces de descarga de este README siempre llevan a la última.
+
+El mismo flujo puede firmar los ejecutables con SignPath y mandar cada versión a winget. Las dos cosas están desactivadas hasta configurarlas: los pasos están en [`docs/PUBLICAR.md`](docs/PUBLICAR.md).
 
 ### Modo de desarrollo
 

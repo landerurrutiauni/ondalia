@@ -1,13 +1,25 @@
 name: Release
 
-# Al subir una etiqueta vX.Y.Z se compila el ejecutable de Windows de
-# Ondalia y se publica como versión de GitHub con el .exe adjunto.
+# Al subir una etiqueta vX.Y.Z se compila Ondalia para Windows y se publica
+# como versión de GitHub con dos archivos:
+#   - Ondalia-setup-windows-x64.exe: el instalador (menú Inicio y desinstalador)
+#   - Ondalia-windows-x64.exe: el programa suelto, sin instalar
+#
+# Dos pasos opcionales, que se activan creando variables del repositorio
+# (Settings → Secrets and variables → Actions → Variables); los pasos a
+# seguir están en docs/PUBLICAR.md:
+#   - SIGNPATH_ORGANIZATION_ID: firma los dos .exe con SignPath antes de
+#     publicarlos (además hace falta el secreto SIGNPATH_API_TOKEN).
+#   - WINGET_IDENTIFIER: manda la versión a winget al publicarla (además hace
+#     falta el secreto WINGET_TOKEN y que la primera versión ya esté en winget).
 on:
   push:
     tags: ["v*"]
 
 permissions:
   contents: write
+  # SignPath lee de aquí el ejecutable sin firmar.
+  actions: read
 
 jobs:
   windows:
@@ -23,6 +35,17 @@ jobs:
         with:
           workspaces: src-tauri
 
+      # La etiqueta tiene que coincidir con la versión del programa: es la que
+      # llevan los .exe y la que SignPath comprueba.
+      - name: Versión
+        id: version
+        shell: pwsh
+        run: |
+          $tag = '${{ github.ref_name }}'.TrimStart('v')
+          $pkg = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($tag -ne $pkg) { throw "La etiqueta (v$tag) no coincide con package.json ($pkg)" }
+          "version=$pkg" >> $env:GITHUB_OUTPUT
+
       - name: Dependencias de la interfaz
         run: npm ci
 
@@ -30,21 +53,74 @@ jobs:
         working-directory: src-tauri
         run: cargo test --locked
 
-      # Compila la interfaz y la mete dentro del ejecutable.
+      # Compila la interfaz, la mete dentro del ejecutable y crea el instalador.
       - name: Compilar
-        run: npx tauri build --no-bundle
+        run: npx tauri build --bundles nsis
 
-      # Siempre con el mismo nombre, para que el enlace
-      # releases/latest/download/Ondalia-windows-x64.exe del README
-      # descargue siempre la última versión.
-      - name: Preparar el ejecutable
+      # Siempre con el mismo nombre, para que los enlaces
+      # releases/latest/download/... del README descarguen la última versión.
+      - name: Preparar los ejecutables
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item src-tauri/target/release/ondalia.exe "dist/Ondalia-windows-x64.exe"
+          Copy-Item src-tauri/target/release/ondalia.exe dist/Ondalia-windows-x64.exe
+          Copy-Item src-tauri/target/release/bundle/nsis/*-setup.exe dist/Ondalia-setup-windows-x64.exe
+          Get-ChildItem dist
+
+      # --- Firma con SignPath (solo si existe la variable) ---
+      - name: Subir los ejecutables sin firmar
+        id: unsigned
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: sin-firmar
+          path: dist/*.exe
+
+      # Espera a que apruebes la firma en la web de SignPath (hasta una hora).
+      - name: Firmar con SignPath
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'ondalia' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: firmados
+          parameters: |
+            version: ${{ toJSON(steps.version.outputs.version) }}
+
+      - name: Usar los firmados
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: pwsh
+        run: |
+          Copy-Item firmados/*.exe dist/ -Force
+          foreach ($f in Get-ChildItem dist/*.exe) {
+            $s = Get-AuthenticodeSignature $f.FullName
+            "$($f.Name): $($s.Status) ($($s.SignerCertificate.Subject))"
+            if ($s.Status -ne 'Valid') { throw "$($f.Name) no está bien firmado" }
+          }
 
       - name: Publicar la versión
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*.exe
+          body: "[Code signing policy](https://github.com/landerurrutiauni/ondalia#code-signing-policy)"
           generate_release_notes: true
+
+  # Manda la versión recién publicada a winget (microsoft/winget-pkgs) con una
+  # pull request. Va aquí y no en un flujo aparte porque las versiones que
+  # publica GitHub Actions no lanzan otros flujos.
+  winget:
+    needs: windows
+    if: vars.WINGET_IDENTIFIER != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: vedantmgoyal9/winget-releaser@main
+        with:
+          identifier: ${{ vars.WINGET_IDENTIFIER }}
+          installers-regex: 'Ondalia-setup-windows-x64\.exe$'
+          release-tag: ${{ github.ref_name }}
+          token: ${{ secrets.WINGET_TOKEN }}

@@ -29,7 +29,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": [],
+    "targets": ["nsis"],
+    "publisher": "landerurrutiauni",
+    "homepage": "https://github.com/landerurrutiauni/ondalia",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -38,6 +40,16 @@
     ],
     "copyright": "",
     "category": "Video",
-    "shortDescription": "Reproductor IPTV para listas M3U y cuentas Xtream Codes"
+    "shortDescription": "Reproductor IPTV para listas M3U y cuentas Xtream Codes",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "Spanish",
+          "English"
+        ],
+        "installerIcon": "icons/icon.ico"
+      }
+    }
   }
 }
