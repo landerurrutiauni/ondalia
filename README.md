@@ -23,19 +23,15 @@
 
 ## Empezar
 
-### 1. Instala VLC
+### 1. Instala Ondalia
 
-Ondalia reproduce el vídeo con el motor de [VLC](https://www.videolan.org/vlc/). Instálalo una vez, en su versión de **64 bits** (la que ofrece la web por defecto), y ya está: no hace falta abrirlo nunca.
+Descarga el instalador, [`Ondalia-setup-windows-x64.exe`](../../releases/latest/download/Ondalia-setup-windows-x64.exe), y ábrelo. Se instala solo para tu usuario, sin pedir permisos de administrador, y aparece en el menú Inicio. Trae todo lo necesario para reproducir, así que no hace falta instalar nada más. Para quitarla: **Configuración de Windows → Aplicaciones → Ondalia → Desinstalar**.
 
-### 2. Instala Ondalia
-
-Descarga el instalador, [`Ondalia-setup-windows-x64.exe`](../../releases/latest/download/Ondalia-setup-windows-x64.exe), y ábrelo. Se instala solo para tu usuario, sin pedir permisos de administrador, y aparece en el menú Inicio. Para quitarla: **Configuración de Windows → Aplicaciones → Ondalia → Desinstalar**.
-
-¿Prefieres no instalar nada? Descarga [`Ondalia-windows-x64.exe`](../../releases/latest/download/Ondalia-windows-x64.exe): es la app en un único archivo que puedes guardar donde quieras. Para quitarla, borra el archivo.
+¿Prefieres no instalar nada? Descarga la versión portátil, [`Ondalia-portable-windows-x64.zip`](../../releases/latest/download/Ondalia-portable-windows-x64.zip), descomprímela donde quieras y abre `Ondalia.exe` dentro de la carpeta **Ondalia**. Para quitarla, borra la carpeta.
 
 La primera vez, Windows puede mostrar el aviso **«Windows protegió su PC»**. Sale con los programas que no tienen una firma digital de pago, como este. Pulsa **Más información** y después **Ejecutar de todas formas**. No vuelve a salir.
 
-### 3. Añade tu lista
+### 2. Añade tu lista
 
 ![Pantalla de bienvenida](docs/captura-bienvenida.jpg)
 
@@ -120,7 +116,7 @@ La app se abre en el idioma de tu Windows. Puedes cambiarlo cuando quieras en **
 
 **La lista no carga.** El mensaje explica qué ha pasado. Si el enlace funciona en otros dispositivos pero aquí no, cambia en **Ajustes → Conexión** el nombre con el que se presenta la app (User-Agent): algunos proveedores solo aceptan ciertos programas.
 
-**Dice que no encuentra VLC.** Instala VLC de **64 bits** en la carpeta que propone su instalador (paso 1) y pulsa **Ajustes → Reproductor → Buscar otra vez**, o vuelve a abrir la app.
+**Dice que falta el motor de vídeo.** Vuelve a instalar Ondalia. En la versión portátil, comprueba que la carpeta `vlc` sigue junto a `Ondalia.exe`.
 
 **Va lento con listas muy grandes.** Desactiva **Ajustes → Imágenes → Mostrar logos y carátulas**: la app deja de descargar las portadas.
 
@@ -138,9 +134,8 @@ Ondalia is an IPTV player for Windows that brings your channels, movies and seri
 
 ### Getting started
 
-1. **Install [VLC](https://www.videolan.org/vlc/)**, the 64-bit version (the website's default). Ondalia uses its engine to play video; you never need to open VLC itself.
-2. **Download the installer, [`Ondalia-setup-windows-x64.exe`](../../releases/latest/download/Ondalia-setup-windows-x64.exe)**, and open it. It installs for your user only, without administrator rights, and adds Ondalia to the Start menu; uninstall it from **Windows Settings → Apps**. If you'd rather not install anything, download [`Ondalia-windows-x64.exe`](../../releases/latest/download/Ondalia-windows-x64.exe) instead: the whole app in one file you can keep anywhere, and delete to remove it. If Windows shows **"Windows protected your PC"**, click **More info** and then **Run anyway**. This happens with apps that don't have a paid code-signing certificate, and only the first time.
-3. **Add your list**: paste your M3U link (or pick the `.m3u` file), or enter your Xtream server, username and password. A `get.php?username=...&password=...` link pasted into "Server" fills in the rest.
+1. **Download the installer, [`Ondalia-setup-windows-x64.exe`](../../releases/latest/download/Ondalia-setup-windows-x64.exe)**, and open it. It installs for your user only, without administrator rights, and adds Ondalia to the Start menu. It brings everything it needs to play video, so there's nothing else to install. Uninstall it from **Windows Settings → Apps**. If you'd rather not install anything, download the portable version, [`Ondalia-portable-windows-x64.zip`](../../releases/latest/download/Ondalia-portable-windows-x64.zip), unzip it anywhere and open `Ondalia.exe` in the **Ondalia** folder; delete the folder to remove it. If Windows shows **"Windows protected your PC"**, click **More info** and then **Run anyway**. This happens with apps that don't have a paid code-signing certificate, and only the first time.
+2. **Add your list**: paste your M3U link (or pick the `.m3u` file), or enter your Xtream server, username and password. A `get.php?username=...&password=...` link pasted into "Server" fills in the rest.
 
 The app starts in your Windows language. Change it at any time in **Settings → Language**.
 
@@ -172,7 +167,7 @@ The app starts in your Windows language. Change it at any time in **Settings →
 
 - **A channel won't play**: try **Try again**. For Xtream accounts where no live channel plays, edit the list and switch the video format between **MPEG-TS** and **HLS**.
 - **The list won't load**: read the message. If the link works elsewhere, change the User-Agent in **Settings → Connection**.
-- **VLC not found**: install 64-bit VLC in the folder its installer suggests, then press **Settings → Player → Search again**, or restart the app.
+- **"The video engine is missing"**: reinstall Ondalia. In the portable version, check that the `vlc` folder is still next to `Ondalia.exe`.
 - **Your data** stays on your computer, in `%APPDATA%\iptv-rs\data`. Xtream passwords are stored unencrypted, so don't share that folder.
 
 ---
@@ -184,7 +179,7 @@ Ondalia no tiene cuentas, anuncios ni estadísticas de uso. Solo se conecta a:
 - Los servidores de las listas y cuentas que añades tú, y a las direcciones de logos, carátulas y guía de programación que vienen en ellas.
 - GitHub, al abrirse, para saber si hay una versión nueva. La petición solo lleva la versión de la app, y se puede desactivar en **Ajustes → Acerca de**.
 
-Tus listas, contraseñas e historial se quedan en tu ordenador. El vídeo lo reproduce el VLC que tienes instalado, sin conectarse a ningún otro sitio.
+Tus listas, contraseñas e historial se quedan en tu ordenador. El vídeo lo reproduce el motor de VLC que va dentro de Ondalia, sin conectarse a ningún otro sitio.
 
 Ondalia has no accounts, ads or usage analytics. It only connects to the servers of the playlists and accounts you add (and to the logo, artwork and TV guide addresses they contain), and to GitHub when it starts, to check for a new version: that request only carries the app's version and can be turned off in **Settings → About**. Your lists, passwords and history stay on your computer. Apart from that, this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
@@ -202,14 +197,13 @@ Every release is built from this repository by GitHub Actions ([`release.yml`](.
 
 ## Para desarrolladores / For developers
 
-Ondalia es una app [Tauri 2](https://tauri.app): la interfaz está hecha con [Svelte 5](https://svelte.dev) y TypeScript, y todo lo demás (listas M3U, API de Xtream, ajustes y reproducción) en Rust. El vídeo lo pinta libVLC (VLC 3), cargado en tiempo de ejecución, en una ventana nativa que queda debajo de la interfaz web. El sistema visual está descrito en [`docs/DESIGN.md`](docs/DESIGN.md).
+Ondalia es una app [Tauri 2](https://tauri.app): la interfaz está hecha con [Svelte 5](https://svelte.dev) y TypeScript, y todo lo demás (listas M3U, API de Xtream, ajustes y reproducción) en Rust. El vídeo lo pinta libVLC (VLC 3), que va con la app y se carga en tiempo de ejecución, en una ventana nativa que queda debajo de la interfaz web. El sistema visual está descrito en [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ### Requisitos
 
 - [Rust](https://rustup.rs) estable (edición 2024).
 - [Node.js](https://nodejs.org) 22 o posterior.
 - En Windows, Visual Studio Build Tools con «Desarrollo para el escritorio con C++». WebView2 ya viene con Windows 10 y 11.
-- VLC de 64 bits, para probar el reproductor.
 
 ### Compilar y probar
 
@@ -218,13 +212,13 @@ npm install
 npm run tauri dev
 ```
 
-`npm run tauri dev` arranca la interfaz con recarga en caliente y abre la app. Para el ejecutable final:
+`npm run tauri dev` arranca la interfaz con recarga en caliente y abre la app. Antes, la primera vez, descarga VLC de videolan.org y deja en `src-tauri/vlc` el motor que va con la app (`npm run vlc`, ver [`scripts/vlc.mjs`](scripts/vlc.mjs)); `tauri build` hace lo mismo. Para el ejecutable final:
 
 ```powershell
 npx tauri build --no-bundle
 ```
 
-Queda en `src-tauri/target/release/ondalia.exe`, con la interfaz dentro: es un único archivo. Con `npx tauri build` se crea además el instalador, en `src-tauri/target/release/bundle/nsis/`.
+Queda en `src-tauri/target/release/ondalia.exe`, con la interfaz dentro, y a su lado la carpeta `vlc` con el motor de vídeo. Con `npx tauri build` se crea además el instalador, en `src-tauri/target/release/bundle/nsis/`.
 
 Comprobaciones (las mismas que pasa el flujo de CI):
 
@@ -238,7 +232,7 @@ cargo test
 
 ### Publicar una versión
 
-Al subir una etiqueta `vX.Y.Z`, el flujo [`release.yml`](.github/workflows/release.yml) pasa los tests, compila la app y publica una nueva versión de GitHub con el instalador (`Ondalia-setup-windows-x64.exe`) y la app suelta (`Ondalia-windows-x64.exe`). Los nombres no cambian entre versiones, así que los enlaces de descarga de este README siempre llevan a la última.
+Al subir una etiqueta `vX.Y.Z`, el flujo [`release.yml`](.github/workflows/release.yml) pasa los tests, compila la app y publica una nueva versión de GitHub con el instalador (`Ondalia-setup-windows-x64.exe`) y la versión portátil (`Ondalia-portable-windows-x64.zip`), los dos con el motor de VLC dentro. Los nombres no cambian entre versiones, así que los enlaces de descarga de este README siempre llevan a la última.
 
 El mismo flujo puede firmar los ejecutables con SignPath y mandar cada versión a winget. Las dos cosas están desactivadas hasta configurarlas: los pasos están en [`docs/PUBLICAR.md`](docs/PUBLICAR.md).
 
@@ -270,6 +264,7 @@ Con estas variables de entorno se revisa la interfaz sin intervención manual. M
 | `src-tauri/src/vlc.rs`, `video.rs` | Carga de libVLC y ventana de vídeo bajo la interfaz |
 | `src-tauri/src/playback.rs` | Reproductor integrado: estados, errores y controles |
 | `src-tauri/src/player.rs` | Reproductor externo (mpv o VLC en su propia ventana) |
+| `scripts/vlc.mjs`, `src-tauri/vlc/` | Descarga de VLC y selección de los módulos que van con la app |
 | `src-tauri/src/settings.rs` | Ajustes en `settings.json`, con importación de los de versiones anteriores |
 | `src-tauri/src/history.rs` | Lo visto (`historial.json`): por dónde va cada película o episodio y los últimos canales |
 | `src-tauri/src/update.rs` | Aviso de versión nueva (pregunta a GitHub por la última publicada) y apertura de enlaces del proyecto |
@@ -281,7 +276,7 @@ Con estas variables de entorno se revisa la interfaz sin intervención manual. M
 
 - Las capturas del reproductor y de TV en directo muestran [Big Buck Bunny](https://peach.blender.org), © Blender Foundation, con licencia [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). El resto de títulos, portadas y canales de las capturas son inventados.
 - Iconos de [Lucide](https://lucide.dev) (licencia ISC) y tipografía [Figtree](https://github.com/erikdkennedy/figtree) (licencia SIL OFL).
-- La reproducción usa [libVLC](https://www.videolan.org/vlc/libvlc.html) de la instalación de VLC del usuario; Ondalia no la incluye.
+- La reproducción usa [libVLC](https://www.videolan.org/vlc/libvlc.html), de VideoLAN, que va sin modificar dentro de Ondalia (licencia LGPL 2.1 o posterior; algunos módulos, GPL 2 o posterior). VLC es una marca de VideoLAN; Ondalia no tiene relación con VideoLAN.
 - Las licencias de todas las bibliotecas que lleva la app están en [`docs/LICENCIAS-TERCEROS.md`](docs/LICENCIAS-TERCEROS.md).
 
 ## Aviso legal / Legal notice

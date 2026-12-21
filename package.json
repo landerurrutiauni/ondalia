@@ -1,13 +1,14 @@
 {
   "name": "ondalia",
   "private": true,
-  "version": "0.5.3",
+  "version": "0.6.0",
   "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "vlc": "node scripts/vlc.mjs",
     "tauri": "tauri"
   },
   "devDependencies": {

@@ -1,15 +1,16 @@
 name: Release
 
 # Al subir una etiqueta vX.Y.Z se compila Ondalia para Windows y se publica
-# como versión de GitHub con dos archivos:
+# como versión de GitHub con dos archivos, los dos con el motor de VLC dentro
+# (lo descarga y prepara scripts/vlc.mjs al compilar):
 #   - Ondalia-setup-windows-x64.exe: el instalador (menú Inicio y desinstalador)
-#   - Ondalia-windows-x64.exe: el programa suelto, sin instalar
+#   - Ondalia-portable-windows-x64.zip: la versión portátil, sin instalar
 #
 # Dos pasos opcionales, que se activan creando variables del repositorio
 # (Settings → Secrets and variables → Actions → Variables); los pasos a
 # seguir están en docs/PUBLICAR.md:
-#   - SIGNPATH_ORGANIZATION_ID: firma los dos .exe con SignPath antes de
-#     publicarlos (además hace falta el secreto SIGNPATH_API_TOKEN).
+#   - SIGNPATH_ORGANIZATION_ID: firma el instalador y el programa con SignPath
+#     antes de publicarlos (además hace falta el secreto SIGNPATH_API_TOKEN).
 #   - WINGET_IDENTIFIER: manda la versión a winget al publicarla (además hace
 #     falta el secreto WINGET_TOKEN y que la primera versión ya esté en winget).
 on:
@@ -53,7 +54,8 @@ jobs:
         working-directory: src-tauri
         run: cargo test --locked
 
-      # Compila la interfaz, la mete dentro del ejecutable y crea el instalador.
+      # Prepara el motor de VLC (npm run vlc), compila la interfaz, la mete
+      # dentro del ejecutable y crea el instalador.
       - name: Compilar
         run: npx tauri build --bundles nsis
 
@@ -62,6 +64,9 @@ jobs:
       - name: Preparar los ejecutables
         shell: pwsh
         run: |
+          foreach ($f in 'libvlc.dll', 'libvlccore.dll', 'plugins/plugins.dat') {
+            if (-not (Test-Path "src-tauri/target/release/vlc/$f")) { throw "Falta vlc/$f: el motor de VLC no se ha preparado" }
+          }
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item src-tauri/target/release/ondalia.exe dist/Ondalia-windows-x64.exe
           Copy-Item src-tauri/target/release/bundle/nsis/*-setup.exe dist/Ondalia-setup-windows-x64.exe
@@ -103,10 +108,24 @@ jobs:
             if ($s.Status -ne 'Valid') { throw "$($f.Name) no está bien firmado" }
           }
 
+      # La versión portátil: una carpeta Ondalia con el programa (firmado, si se
+      # ha firmado) y el motor de VLC. Copy-Item y el .zip conservan las fechas
+      # de los módulos, que la caché de VLC necesita.
+      - name: Preparar la versión portátil
+        shell: pwsh
+        run: |
+          $dir = New-Item -ItemType Directory -Force portable/Ondalia
+          Move-Item dist/Ondalia-windows-x64.exe "$dir/Ondalia.exe"
+          Copy-Item -Recurse src-tauri/target/release/vlc "$dir/vlc"
+          Compress-Archive -Path $dir -DestinationPath dist/Ondalia-portable-windows-x64.zip
+          Get-ChildItem dist
+
       - name: Publicar la versión
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.exe
+          files: |
+            dist/Ondalia-setup-windows-x64.exe
+            dist/Ondalia-portable-windows-x64.zip
           body: "[Code signing policy](https://github.com/landerurrutiauni/ondalia#code-signing-policy)"
           generate_release_notes: true
 

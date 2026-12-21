@@ -1,9 +1,10 @@
 //! Motor de vídeo integrado: libVLC 3 cargada en tiempo de ejecución.
 //!
-//! No se enlaza con VLC al compilar. Al reproducir se busca `libvlc` en una
-//! carpeta `vlc` junto al programa (versión portátil) o en la instalación de
-//! VLC del sistema. Si no está, la aplicación sigue funcionando con un
-//! reproductor externo.
+//! No se enlaza con VLC al compilar. Al reproducir se carga `libvlc` de la
+//! carpeta `vlc` que va junto al programa (la prepara `scripts/vlc.mjs` y la
+//! incluyen el instalador y la versión portátil) o, si falta, de un VLC
+//! instalado en el sistema. Si no hay ninguna, la aplicación sigue
+//! funcionando con un reproductor externo.
 //!
 //! VLC decodifica y dibuja el vídeo directamente en una ventana nativa que
 //! está debajo de la interfaz web (ver `video.rs`), así que no hay que copiar
@@ -92,6 +93,9 @@ pub fn engine(vlc_exe: Option<&Path>) -> Result<&'static Engine, &'static str> {
         .map_err(String::as_str)
 }
 
+/// Dónde buscar libVLC: primero el motor que va con Ondalia (la carpeta `vlc`
+/// junto al ejecutable, que prepara `npm run vlc`) y, si no está, el de un VLC
+/// instalado en el ordenador.
 fn candidate_dirs(vlc_exe: Option<&Path>) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(dir) = std::env::current_exe()
@@ -157,15 +161,14 @@ impl Engine {
         }
         Err(match last_err {
             Some(e) => tr!(
-                "No se pudo cargar el motor de VLC ({e}). El reproductor integrado necesita \
-                 VLC 3 de 64 bits.",
-                "Couldn't load the VLC engine ({e}). The built-in player needs 64-bit VLC 3."
+                "No se pudo cargar el motor de vídeo ({e}). Vuelve a instalar Ondalia.",
+                "Couldn't load the video engine ({e}). Reinstall Ondalia."
             ),
             None => tr!(
-                "No encuentro VLC. El reproductor integrado usa el motor de VLC 3 de 64 bits: \
-                 instálalo desde videolan.org.",
-                "VLC isn't installed. The built-in player uses the 64-bit VLC 3 engine: \
-                 install it from videolan.org."
+                "Falta el motor de vídeo: no está la carpeta «vlc» junto a Ondalia. Vuelve a \
+                 instalar Ondalia.",
+                "The video engine is missing: there's no “vlc” folder next to Ondalia. \
+                 Reinstall Ondalia."
             ),
         })
     }
@@ -233,8 +236,10 @@ impl Engine {
         let instance = unsafe { (api.new)(argv.len() as c_int, argv.as_ptr()) };
         if instance.is_null() {
             return Err(tr!(
-                "El motor de VLC no arrancó (¿falta la carpeta plugins?).",
-                "The VLC engine didn't start (is the plugins folder missing?)."
+                "El motor de vídeo no arrancó (¿falta la carpeta «plugins»?). Vuelve a instalar \
+                 Ondalia.",
+                "The video engine didn't start (is the “plugins” folder missing?). Reinstall \
+                 Ondalia."
             ));
         }
         Ok(Engine {

@@ -1,12 +1,14 @@
 # Licencias de terceros / Third-party licenses
 
-Ondalia tiene licencia [MIT](../LICENSE). El ejecutable incluye el código de las bibliotecas de esta página, cada una con su propia licencia; todas permiten usarlas y redistribuirlas gratis. Los textos completos de cada licencia están en el repositorio de cada proyecto.
+Ondalia tiene licencia [MIT](../LICENSE). El programa incluye el código de las bibliotecas de esta página, cada una con su propia licencia; todas permiten usarlas y redistribuirlas gratis. Los textos completos de cada licencia están en el repositorio de cada proyecto.
 
-Ondalia is licensed under [MIT](../LICENSE). The executable includes the libraries listed here, each under its own license; all of them allow free use and redistribution. Each license's full text is in that project's repository.
+Ondalia is licensed under [MIT](../LICENSE). The program includes the libraries listed here, each under its own license; all of them allow free use and redistribution. Each license's full text is in that project's repository.
 
-## No incluido / Not included
+## Motor de vídeo / Video engine
 
-- **libVLC / VLC** (LGPL-2.1+, © VideoLAN y colaboradores). Ondalia no la incluye ni la modifica: carga la de la instalación de VLC del usuario al reproducir. VLC es una marca de VideoLAN; Ondalia no tiene relación con VideoLAN. / Not bundled or modified: Ondalia loads the user's own VLC installation at runtime. VLC is a trademark of VideoLAN; Ondalia isn't affiliated with VideoLAN.
+- **[libVLC](https://www.videolan.org/vlc/libvlc.html) y sus módulos / and its modules**, de VLC 3 (© VideoLAN y colaboradores). El instalador y la versión portátil los llevan sin modificar en la carpeta `vlc`, junto al programa, con los textos de sus licencias: libVLC es LGPL-2.1 o posterior (`COPYING.LIB.txt`) y algunos módulos, GPL-2.0 o posterior (`COPYING.txt`). Se toman del paquete oficial de [videolan.org](https://download.videolan.org/pub/videolan/vlc/), donde está también el código fuente de cada versión; la versión y los módulos elegidos están en [`scripts/vlc.mjs`](../scripts/vlc.mjs). VLC es una marca de VideoLAN; Ondalia no tiene relación con VideoLAN.
+
+  The installer and the portable version ship them unmodified in the `vlc` folder next to the program, with their license texts: libVLC is LGPL-2.1-or-later (`COPYING.LIB.txt`) and some modules are GPL-2.0-or-later (`COPYING.txt`). They come from the official package on [videolan.org](https://download.videolan.org/pub/videolan/vlc/), which also hosts each version's source code; the version and the selected modules are in [`scripts/vlc.mjs`](../scripts/vlc.mjs). VLC is a trademark of VideoLAN; Ondalia isn't affiliated with VideoLAN.
 
 ## Interfaz / Interface
 

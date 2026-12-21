@@ -9,3 +9,7 @@
 .idea/
 /dist
 /build
+# Motor de VLC: lo prepara `npm run vlc` (scripts/vlc.mjs).
+/src-tauri/vlc/*
+!/src-tauri/vlc/LEEME.txt
+!/src-tauri/vlc/COPYING.LIB.txt

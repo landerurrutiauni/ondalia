@@ -15,7 +15,9 @@ El flujo comprueba que la etiqueta coincide con `package.json`, pasa los tests, 
 | Archivo | Qué es |
 | --- | --- |
 | `Ondalia-setup-windows-x64.exe` | El instalador: se instala para el usuario, sin permisos de administrador, con acceso en el menú Inicio y desinstalador. |
-| `Ondalia-windows-x64.exe` | La app suelta, en un único archivo, para quien no quiera instalar nada. |
+| `Ondalia-portable-windows-x64.zip` | La versión portátil, para quien no quiera instalar nada: una carpeta con `Ondalia.exe` y la carpeta `vlc`. |
+
+Los dos llevan dentro el motor de VLC: `tauri build` lo descarga de videolan.org y lo prepara con [`scripts/vlc.mjs`](../scripts/vlc.mjs). Para cambiar de versión de VLC, se cambian en ese archivo el número y la huella del .zip.
 
 ## 2. Firmar los ejecutables con SignPath
 
@@ -74,7 +76,7 @@ En la web de SignPath:
 
 Al subir la etiqueta, el flujo se para en **Firmar con SignPath** y espera a que apruebes la firma en la web de SignPath (te llega un aviso). Tienes una hora; si no, el paso falla, no se publica nada y basta con volver a lanzar el flujo. Antes de publicar, el flujo comprueba que los dos archivos estén bien firmados.
 
-El instalador y la app suelta salen firmados. El programa que el instalador copia en el ordenador no: SignPath no puede abrir un instalador NSIS para firmar lo que lleva dentro. Para eso haría falta firmar en dos tandas, con dos aprobaciones en cada versión.
+El instalador y el `Ondalia.exe` de la versión portátil salen firmados (los archivos de VLC ya vienen firmados por VideoLAN). El programa que el instalador copia en el ordenador no: SignPath no puede abrir un instalador NSIS para firmar lo que lleva dentro. Para eso haría falta firmar en dos tandas, con dos aprobaciones en cada versión.
 
 ## 3. Publicar en winget
 
@@ -104,15 +106,7 @@ El identificador es `Ondalia.Ondalia` (editor y app), a juego con el editor que 
 
    Komac lee casi todo del instalador y pregunta lo que falte; la descripción corta, en inglés, puede ser «IPTV player for M3U playlists and Xtream Codes accounts». Con `--exit` guarda los manifiestos en `manifests` sin enviar nada todavía.
 
-4. Ondalia necesita VLC. Abre el archivo `Ondalia.Ondalia.installer.yaml` que ha creado Komac y añade, al mismo nivel que `Installers:`, estas líneas para que winget instale VLC si no está:
-
-   ```yaml
-   Dependencies:
-     PackageDependencies:
-     - PackageIdentifier: VideoLAN.VLC
-   ```
-
-5. Pruébalo en tu ordenador. El primer comando necesita PowerShell como administrador; la carpeta es la que ha creado Komac dentro de `manifests`:
+4. Pruébalo en tu ordenador. El primer comando necesita PowerShell como administrador; la carpeta es la que ha creado Komac dentro de `manifests`:
 
    ```powershell
    winget settings --enable LocalManifestFiles
@@ -126,7 +120,7 @@ El identificador es `Ondalia.Ondalia` (editor y app), a juego con el editor que 
    winget install --manifest <carpeta de la versión>
    ```
 
-6. Envíalo. Komac abre una *pull request* en `microsoft/winget-pkgs` desde tu *fork* de ese repositorio. Si todavía no lo tienes y Komac falla con «Could not resolve to a Repository with the name '<usuario>/winget-pkgs'», créalo en <https://github.com/microsoft/winget-pkgs/fork> y repite el envío:
+5. Envíalo. Komac abre una *pull request* en `microsoft/winget-pkgs` desde tu *fork* de ese repositorio. Si todavía no lo tienes y Komac falla con «Could not resolve to a Repository with the name '<usuario>/winget-pkgs'», créalo en <https://github.com/microsoft/winget-pkgs/fork> y repite el envío:
 
    ```powershell
    komac submit <carpeta de la versión>
@@ -140,7 +134,7 @@ La primera vez, un robot de Microsoft pide en la *pull request* que aceptes su a
 2. Crea otro token **clásico** con los permisos `public_repo` y `workflow`, y guárdalo en GitHub como **secreto** `WINGET_TOKEN`.
 3. Crea la **variable** `WINGET_IDENTIFIER` con el valor `Ondalia.Ondalia`.
 
-Desde entonces, al publicar cada versión el trabajo **winget** del flujo abre la *pull request* con el nuevo instalador, usando [winget-releaser](https://github.com/vedantmgoyal9/winget-releaser). La dependencia de VLC se mantiene, porque parte de la versión anterior. Mientras Microsoft no haya aceptado la primera versión, ese trabajo no tiene de dónde partir: lo comprueba y se salta el envío con un aviso, sin fallar.
+Desde entonces, al publicar cada versión el trabajo **winget** del flujo abre la *pull request* con el nuevo instalador, usando [winget-releaser](https://github.com/vedantmgoyal9/winget-releaser). Parte de la versión anterior que hay en winget y copia sus datos. La 0.5.3 se envió con VLC como dependencia, porque aún no lo llevaba dentro: en la primera versión que se envíe después hay que quitarla a mano en su *pull request* (las líneas de `Dependencies:` del archivo `.installer.yaml`). Desde ahí, las siguientes ya salen sin ella. Mientras Microsoft no haya aceptado la primera versión, ese trabajo no tiene de dónde partir: lo comprueba y se salta el envío con un aviso, sin fallar.
 
 El token caduca cuando le hayas dicho al crearlo y GitHub avisa por correo unos días antes. Para renovarlo, en Tokens (classic) pulsa **Regenerate token** y guarda el nuevo en el secreto `WINGET_TOKEN`.
 

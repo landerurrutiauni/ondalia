@@ -1,0 +1,25 @@
+Motor de vídeo de Ondalia
+=========================
+
+Esta carpeta contiene libVLC y sus módulos, de VLC media player
+(https://www.videolan.org), sin modificar. Ondalia los usa para reproducir
+el vídeo. VLC es una marca de VideoLAN; Ondalia no tiene relación con
+VideoLAN.
+
+Licencias: libVLC tiene licencia LGPL 2.1 o posterior (COPYING.LIB.txt) y
+algunos módulos, GPL 2 o posterior (COPYING.txt). El código fuente de cada
+versión de VLC está en https://download.videolan.org/pub/videolan/vlc/
+(la versión incluida aparece en Ondalia, en Ajustes > Reproductor).
+
+
+Ondalia's video engine
+======================
+
+This folder contains libVLC and its modules from VLC media player
+(https://www.videolan.org), unmodified. Ondalia uses them to play video.
+VLC is a trademark of VideoLAN; Ondalia isn't affiliated with VideoLAN.
+
+Licenses: libVLC is licensed under the LGPL 2.1 or later (COPYING.LIB.txt)
+and some modules under the GPL 2 or later (COPYING.txt). The source code of
+every VLC version is at https://download.videolan.org/pub/videolan/vlc/
+(Ondalia shows the bundled version in Settings > Player).
