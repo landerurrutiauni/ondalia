@@ -110,6 +110,19 @@ fn candidate_dirs(vlc_exe: Option<&Path>) -> Vec<PathBuf> {
     dirs
 }
 
+/// Si a la carpeta de VLC le falta la caché de módulos (`plugins/plugins.dat`).
+///
+/// La versión portátil se publica sin ella: al descomprimir un .zip, la fecha
+/// de cada archivo cambia según la zona horaria del ordenador, y VLC no usa la
+/// caché si las fechas no coinciden con las que anotó. Así que la crea VLC al
+/// arrancar la primera vez, con las fechas de este ordenador: tarda unas
+/// décimas de segundo una vez y desde entonces arranca en unos 35 ms. Si la
+/// carpeta no se puede escribir, lo vuelve a intentar en cada arranque.
+fn missing_plugin_cache(dir: &Path) -> bool {
+    let plugins = dir.join("plugins");
+    plugins.is_dir() && !plugins.join("plugins.dat").exists()
+}
+
 fn library_name() -> &'static str {
     if cfg!(windows) {
         "libvlc.dll"
@@ -155,7 +168,7 @@ impl Engine {
                 continue;
             }
             match unsafe { open_library(&path) } {
-                Ok(lib) => return unsafe { Self::init(lib) },
+                Ok(lib) => return unsafe { Self::init(lib, missing_plugin_cache(dir)) },
                 Err(e) => last_err = Some(format!("{}: {e}", path.display())),
             }
         }
@@ -173,7 +186,7 @@ impl Engine {
         })
     }
 
-    unsafe fn init(lib: libloading::Library) -> Result<Engine, String> {
+    unsafe fn init(lib: libloading::Library, rebuild_cache: bool) -> Result<Engine, String> {
         macro_rules! sym {
             ($name:literal) => {
                 unsafe { symbol(&lib, $name) }?
@@ -220,7 +233,7 @@ impl Engine {
             ));
         }
 
-        let args: Vec<CString> = [
+        let mut args = vec![
             "--quiet",
             "--no-video-title-show",
             "--no-osd",
@@ -228,10 +241,15 @@ impl Engine {
             "--no-sub-autodetect-file",
             "--http-reconnect",
             "--network-caching=1500",
-        ]
-        .iter()
-        .map(|a| CString::new(*a).expect("argumento sin NUL"))
-        .collect();
+        ];
+        if rebuild_cache {
+            // Examina todos los módulos y guarda la caché en plugins.dat.
+            args.push("--reset-plugins-cache");
+        }
+        let args: Vec<CString> = args
+            .iter()
+            .map(|a| CString::new(*a).expect("argumento sin NUL"))
+            .collect();
         let argv: Vec<*const c_char> = args.iter().map(|a| a.as_ptr()).collect();
         let instance = unsafe { (api.new)(argv.len() as c_int, argv.as_ptr()) };
         if instance.is_null() {
@@ -426,5 +444,25 @@ impl Drop for Player {
             (self.api().player_stop)(self.mp);
             (self.api().player_release)(self.mp);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::missing_plugin_cache;
+    use std::fs;
+
+    #[test]
+    fn rebuilds_the_plugin_cache_only_when_it_is_missing() {
+        let dir = std::env::temp_dir().join(format!("ondalia-vlc-cache-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // Sin carpeta plugins no es un VLC: no hay nada que rehacer.
+        assert!(!missing_plugin_cache(&dir));
+        fs::create_dir(dir.join("plugins")).unwrap();
+        assert!(missing_plugin_cache(&dir));
+        fs::write(dir.join("plugins").join("plugins.dat"), b"cache").unwrap();
+        assert!(!missing_plugin_cache(&dir));
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

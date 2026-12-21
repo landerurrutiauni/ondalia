@@ -109,14 +109,17 @@ jobs:
           }
 
       # La versión portátil: una carpeta Ondalia con el programa (firmado, si se
-      # ha firmado) y el motor de VLC. Copy-Item y el .zip conservan las fechas
-      # de los módulos, que la caché de VLC necesita.
+      # ha firmado) y el motor de VLC. Va sin la caché de módulos de VLC: al
+      # descomprimir un .zip, las fechas de los archivos cambian según la zona
+      # horaria y la caché no serviría. Ondalia la crea la primera vez que se
+      # abre (ver missing_plugin_cache en src-tauri/src/vlc.rs).
       - name: Preparar la versión portátil
         shell: pwsh
         run: |
           $dir = New-Item -ItemType Directory -Force portable/Ondalia
           Move-Item dist/Ondalia-windows-x64.exe "$dir/Ondalia.exe"
           Copy-Item -Recurse src-tauri/target/release/vlc "$dir/vlc"
+          Remove-Item "$dir/vlc/plugins/plugins.dat"
           Compress-Archive -Path $dir -DestinationPath dist/Ondalia-portable-windows-x64.zip
           Get-ChildItem dist
 
