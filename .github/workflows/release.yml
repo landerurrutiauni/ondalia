@@ -65,7 +65,7 @@ jobs:
         shell: pwsh
         run: |
           foreach ($f in 'libvlc.dll', 'libvlccore.dll', 'plugins/plugins.dat') {
-            if (-not (Test-Path "src-tauri/target/release/vlc/$f")) { throw "Falta vlc/$f: el motor de VLC no se ha preparado" }
+            if (-not (Test-Path "src-tauri/target/release/vlc/$f")) { throw "Falta vlc/${f}: el motor de VLC no se ha preparado" }
           }
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item src-tauri/target/release/ondalia.exe dist/Ondalia-windows-x64.exe
