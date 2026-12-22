@@ -74,7 +74,10 @@ export interface HistoryEntry {
 
 export interface Update {
   version: string;
+  /** Página de la versión en GitHub. */
   url: string;
+  /** Esta copia puede ponerla sola; si no, se descarga desde la página. */
+  canInstall: boolean;
 }
 
 export interface Source {
@@ -110,6 +113,8 @@ export interface InitData {
   volume: number;
   muted: boolean;
   checkUpdates: boolean;
+  /** Se ha reabierto porque no se pudo poner la versión nueva. */
+  updateFailed: boolean;
   hasPin: boolean;
   detected: { mpv: string | null; vlc: string | null };
   engine: { ok: boolean; version: string | null; error: string | null };
@@ -219,6 +224,11 @@ export const api = {
     checkUpdates?: boolean;
   }) => invoke<void>('update_settings', { patch }),
   checkUpdate: () => invoke<Update | null>('check_update'),
+  /** Descarga y comprueba la versión nueva; `false` si se cancela. */
+  updateDownload: (version: string) => invoke<boolean>('update_download', { version }),
+  updateCancel: () => invoke<void>('update_cancel'),
+  /** Cierra la app y abre la versión descargada. */
+  updateApply: () => invoke<void>('update_apply'),
   openLink: (url: string) => invoke<void>('open_link', { url }),
   appClose: () => invoke<void>('app_close'),
   detectPlayers: () => invoke<{ mpv: string | null; vlc: string | null }>('detect_players'),
@@ -260,6 +270,10 @@ export const api = {
 /** Se va a cerrar la app con algo puesto: hay que llamar a `api.appClose()`. */
 export function onAppClosing(cb: () => void): Promise<UnlistenFn> {
   return listen('closing', () => cb());
+}
+
+export function onUpdateProgress(cb: (p: { done: number; total: number }) => void): Promise<UnlistenFn> {
+  return listen<{ done: number; total: number }>('update-progress', (e) => cb(e.payload));
 }
 
 export function onPlayerStatus(cb: (s: PlayerStatus) => void): Promise<UnlistenFn> {

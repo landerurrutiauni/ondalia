@@ -1,6 +1,6 @@
 [package]
 name = "ondalia"
-version = "0.6.2"
+version = "0.7.0"
 edition = "2024"
 description = "Ondalia: reproductor IPTV de escritorio para listas M3U y cuentas Xtream Codes"
 license = "MIT"
@@ -9,6 +9,7 @@ repository = "https://github.com/landerurrutiauni/ondalia"
 [dependencies]
 base64 = "0.23.1"
 libloading = "0.8"
+minisign-verify = "0.3"
 raw-window-handle = "0.6"
 rfd = "0.18.0"
 ron = "0.12"
@@ -18,6 +19,7 @@ sha2 = "0.11"
 tauri = { version = "2", features = [] }
 tauri-plugin-window-state = "2"
 ureq = "3.6.0"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
@@ -25,6 +27,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_Graphics_Gdi",
     "Win32_Security_Cryptography",
     "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }

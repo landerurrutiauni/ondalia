@@ -122,6 +122,8 @@ La app se abre en el idioma de tu Windows. Puedes cambiarlo cuando quieras en **
 
 **¿Dónde se guardan mis listas?** Solo en tu ordenador, en `%APPDATA%\iptv-rs\data`, junto con lo que has visto (para **Seguir viendo**). Las contraseñas de Xtream y los enlaces de las listas M3U se guardan cifrados con tu cuenta de Windows: si copias la carpeta a otro ordenador, tendrás que volver a escribirlos. Si la app se cierra por un error, ahí queda también un archivo `errores.log` que ayuda a encontrar el fallo.
 
+**¿Cómo se actualiza?** Cuando hay una versión nueva, Ondalia avisa al abrirse. Pulsa el aviso del menú de tu lista y luego **Actualizar**: se descarga, se instala y se vuelve a abrir, con tus listas y ajustes como estaban. Funciona igual con el instalador y con la versión portátil. Antes de instalar nada comprueba que lleva la firma del proyecto. Las versiones anteriores a la 0.7.0 solo avisan: descarga la nueva una vez a mano y las siguientes ya se ponen solas.
+
 **¿Hay versión para Mac o Linux?** De momento solo se publica el ejecutable de Windows. En otros sistemas se puede compilar desde el código (ver abajo), aunque el reproductor integrado solo está probado en Windows.
 
 ---
@@ -167,6 +169,7 @@ The app starts in your Windows language. Change it at any time in **Settings →
 
 - **A channel won't play**: try **Try again**. For Xtream accounts where no live channel plays, edit the list and switch the video format between **MPEG-TS** and **HLS**.
 - **The list won't load**: read the message. If the link works elsewhere, change the User-Agent in **Settings → Connection**.
+- **Updating**: Ondalia tells you when a new version is out. Open your list's menu, choose the new version and select **Update**: it downloads, checks the project's signature, installs and opens again. Versions before 0.7.0 only notify you, so download the new one by hand once.
 - **"The video engine is missing"**: reinstall Ondalia. In the portable version, check that the `vlc` folder is still next to `Ondalia.exe`.
 - **Your data** stays on your computer, in `%APPDATA%\iptv-rs\data`. Xtream passwords and M3U links are encrypted with your Windows account, so if you copy that folder to another computer you'll have to enter them again.
 
@@ -177,11 +180,11 @@ The app starts in your Windows language. Change it at any time in **Settings →
 Ondalia no tiene cuentas, anuncios ni estadísticas de uso. Solo se conecta a:
 
 - Los servidores de las listas y cuentas que añades tú, y a las direcciones de logos, carátulas y guía de programación que vienen en ellas.
-- GitHub, al abrirse, para saber si hay una versión nueva. La petición solo lleva la versión de la app, y se puede desactivar en **Ajustes → Acerca de**.
+- GitHub, al abrirse, para saber si hay una versión nueva. La petición solo lleva la versión de la app, y se puede desactivar en **Ajustes → Acerca de**. Si pulsas **Actualizar**, también la descarga de ahí.
 
 Tus listas, contraseñas e historial se quedan en tu ordenador. El vídeo lo reproduce el motor de VLC que va dentro de Ondalia, sin conectarse a ningún otro sitio.
 
-Ondalia has no accounts, ads or usage analytics. It only connects to the servers of the playlists and accounts you add (and to the logo, artwork and TV guide addresses they contain), and to GitHub when it starts, to check for a new version: that request only carries the app's version and can be turned off in **Settings → About**. Your lists, passwords and history stay on your computer. Apart from that, this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+Ondalia has no accounts, ads or usage analytics. It only connects to the servers of the playlists and accounts you add (and to the logo, artwork and TV guide addresses they contain), and to GitHub when it starts, to check for a new version: that request only carries the app's version and can be turned off in **Settings → About**. If you select **Update**, the new version is downloaded from there too. Your lists, passwords and history stay on your computer. Apart from that, this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
 <h2 id="code-signing-policy">Code signing policy</h2>
 
@@ -232,7 +235,7 @@ cargo test
 
 ### Publicar una versión
 
-Al subir una etiqueta `vX.Y.Z`, el flujo [`release.yml`](.github/workflows/release.yml) pasa los tests, compila la app y publica una nueva versión de GitHub con el instalador (`Ondalia-setup-windows-x64.exe`) y la versión portátil (`Ondalia-portable-windows-x64.zip`), los dos con el motor de VLC dentro. Los nombres no cambian entre versiones, así que los enlaces de descarga de este README siempre llevan a la última.
+Al subir una etiqueta `vX.Y.Z`, el flujo [`release.yml`](.github/workflows/release.yml) pasa los tests, compila la app y publica una nueva versión de GitHub con el instalador (`Ondalia-setup-windows-x64.exe`) y la versión portátil (`Ondalia-portable-windows-x64.zip`), los dos con el motor de VLC dentro. También publica `update.json` y su firma, con los que Ondalia se actualiza sola. Los nombres no cambian entre versiones, así que los enlaces de descarga de este README siempre llevan a la última.
 
 El mismo flujo puede firmar los ejecutables con SignPath y mandar cada versión a winget. Las dos cosas están desactivadas hasta configurarlas: los pasos están en [`docs/PUBLICAR.md`](docs/PUBLICAR.md).
 
@@ -269,6 +272,7 @@ Con estas variables de entorno se revisa la interfaz sin intervención manual. M
 | `src-tauri/src/secret.rs` | Cifrado de contraseñas y enlaces con la protección de datos de Windows (DPAPI) |
 | `src-tauri/src/history.rs` | Lo visto (`historial.json`): por dónde va cada película o episodio y los últimos canales |
 | `src-tauri/src/update.rs` | Aviso de versión nueva (pregunta a GitHub por la última publicada) y apertura de enlaces del proyecto |
+| `src-tauri/src/self_update.rs` | Descarga, comprobación de la firma y cambio por la versión nueva |
 | `src-tauri/src/i18n.rs` | Mensajes del backend en los dos idiomas |
 | `src-tauri/src/dev.rs` | Modo de desarrollo |
 | `docs/make_logo.py` | Genera el logo |

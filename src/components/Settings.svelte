@@ -215,7 +215,7 @@
     {#if app.update}
       <p class="update">
         <span>{t('update.available', { v: app.update.version })}</span>
-        <button class="btn accent small" onclick={() => app.openUpdate()}><Download size={16} />{t('update.download')}</button>
+        <button class="btn accent small" onclick={() => app.openUpdate()}><Download size={16} />{app.update.canInstall ? t('update.install') : t('update.download')}</button>
       </p>
     {/if}
     <label class="switch">

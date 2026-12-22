@@ -1,11 +1,12 @@
 //! Órdenes que la interfaz web invoca (`invoke(...)` en TypeScript).
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use serde::{Deserialize, Serialize};
-use tauri::State;
 use tauri::ipc::{InvokeResponseBody, Response};
+use tauri::{Emitter, State};
 
 use crate::dev::DevOptions;
 use crate::history::{Entry, History};
@@ -17,7 +18,7 @@ use crate::secret::Secret;
 use crate::settings::{Settings, Source, SourceKind, pin_hash};
 use crate::video::{Rect, VideoHost};
 use crate::xtream::{self, Season};
-use crate::{net, people, tr, update, vlc};
+use crate::{net, people, self_update, tr, update, vlc};
 
 pub struct AppState {
     pub settings: Mutex<Settings>,
@@ -33,6 +34,10 @@ pub struct AppState {
     pub people: Mutex<Option<people::Cache>>,
     /// Por dónde va cada película y episodio, y los canales recientes.
     pub history: Mutex<History>,
+    /// Para cancelar la última descarga de una versión nueva.
+    pub update_cancel: Mutex<Arc<AtomicBool>>,
+    /// Versión nueva descargada, a falta de ponerla.
+    pub update_ready: Mutex<Option<self_update::Ready>>,
 }
 
 pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -88,6 +93,8 @@ impl AppState {
             detected: Mutex::new(Detected::scan()),
             people: Mutex::new(None),
             history: Mutex::new(History::load(!dev.active())),
+            update_cancel: Mutex::default(),
+            update_ready: Mutex::new(None),
             dev,
         }
     }
@@ -239,6 +246,7 @@ pub struct InitDto {
     volume: u8,
     muted: bool,
     check_updates: bool,
+    update_failed: bool,
     has_pin: bool,
     detected: DetectedDto,
     engine: EngineDto,
@@ -285,6 +293,7 @@ pub async fn init(state: State<'_, AppState>) -> Result<InitDto, String> {
         volume: s.volume,
         muted: s.muted,
         check_updates: s.check_updates,
+        update_failed: self_update::just_failed(),
         has_pin: s.pin.is_some(),
         detected: detected_dto(&detected),
         engine,
@@ -350,6 +359,56 @@ pub async fn check_update(state: State<'_, AppState>) -> Result<Option<update::U
     tauri::async_runtime::spawn_blocking(move || update::latest(api.as_deref()))
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[derive(Clone, Serialize)]
+struct UpdateProgress {
+    done: u64,
+    total: u64,
+}
+
+/// Descarga y comprueba la versión nueva. Devuelve `false` si se cancela.
+#[tauri::command]
+pub async fn update_download(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    version: String,
+) -> Result<bool, String> {
+    let api = state.dev.update_url.clone();
+    // Cada descarga tiene su aviso: si queda una anterior, se cancela.
+    let cancel = Arc::new(AtomicBool::new(false));
+    std::mem::replace(&mut *lock(&state.update_cancel), Arc::clone(&cancel))
+        .store(true, Ordering::Relaxed);
+    let ready = tauri::async_runtime::spawn_blocking(move || {
+        library::guarded(|| {
+            let progress = |done, total| {
+                let _ = app.emit("update-progress", UpdateProgress { done, total });
+            };
+            self_update::download(&version, api.as_deref(), progress, &cancel)
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let Some(ready) = ready else {
+        return Ok(false);
+    };
+    *lock(&state.update_ready) = Some(ready);
+    Ok(true)
+}
+
+#[tauri::command]
+pub fn update_cancel(state: State<'_, AppState>) {
+    lock(&state.update_cancel).store(true, Ordering::Relaxed);
+}
+
+/// Pone la versión descargada: cierra Ondalia y se vuelve a abrir la nueva.
+#[tauri::command]
+pub fn update_apply(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    if let Some(ready) = lock(&state.update_ready).take() {
+        ready.launch()?;
+        app.exit(0);
+    }
+    Ok(())
 }
 
 /// Abre en el navegador una página del proyecto (versiones, donaciones).

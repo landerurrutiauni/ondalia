@@ -5,6 +5,9 @@ name: Release
 # (lo descarga y prepara scripts/vlc.mjs al compilar):
 #   - Ondalia-setup-windows-x64.exe: el instalador (menú Inicio y desinstalador)
 #   - Ondalia-portable-windows-x64.zip: la versión portátil, sin instalar
+# y otros dos con los que Ondalia se actualiza sola: update.json (la versión y
+# la huella de cada archivo) y su firma, update.json.sig. Se firman con el
+# secreto UPDATE_SIGNING_KEY, que es obligatorio (ver docs/PUBLICAR.md).
 #
 # Dos pasos opcionales, que se activan creando variables del repositorio
 # (Settings → Secrets and variables → Actions → Variables); los pasos a
@@ -46,6 +49,16 @@ jobs:
           $pkg = (Get-Content package.json -Raw | ConvertFrom-Json).version
           if ($tag -ne $pkg) { throw "La etiqueta (v$tag) no coincide con package.json ($pkg)" }
           "version=$pkg" >> $env:GITHUB_OUTPUT
+
+      - name: Comprobar que está la clave de actualización
+        shell: bash
+        env:
+          KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::Falta el secreto UPDATE_SIGNING_KEY: sin él, Ondalia no podría actualizarse sola (docs/PUBLICAR.md)."
+            exit 1
+          fi
 
       - name: Dependencias de la interfaz
         run: npm ci
@@ -123,12 +136,32 @@ jobs:
           Compress-Archive -Path $dir -DestinationPath dist/Ondalia-portable-windows-x64.zip
           Get-ChildItem dist
 
+      # La lista de archivos que Ondalia descarga para actualizarse, firmada.
+      # El test comprueba con la clave pública que lleva la app que la firma es
+      # buena: si el secreto no fuera su pareja, no se publica nada.
+      - name: Firmar la actualización
+        shell: bash
+        env:
+          KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          VERSION: ${{ steps.version.outputs.version }}
+          ONDALIA_MANIFEST: ${{ github.workspace }}/dist/update.json
+        run: |
+          node scripts/update-manifest.mjs "$VERSION" dist
+          # Sin saltos de línea: al guardar el secreto se puede colar uno al
+          # final, y `tauri signer` no lo acepta.
+          export TAURI_SIGNING_PRIVATE_KEY="$(printf '%s' "$KEY" | tr -d '[:space:]')"
+          npx tauri signer sign -p "" dist/update.json
+          cargo test --locked --manifest-path src-tauri/Cargo.toml -- --ignored the_release_manifest_is_valid
+
       - name: Publicar la versión
         uses: softprops/action-gh-release@v2
         with:
+          fail_on_unmatched_files: true
           files: |
             dist/Ondalia-setup-windows-x64.exe
             dist/Ondalia-portable-windows-x64.zip
+            dist/update.json
+            dist/update.json.sig
           body: "[Code signing policy](https://github.com/landerurrutiauni/ondalia#code-signing-policy)"
           generate_release_notes: true
 

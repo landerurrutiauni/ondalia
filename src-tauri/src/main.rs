@@ -17,6 +17,7 @@ mod people;
 mod playback;
 mod player;
 mod secret;
+mod self_update;
 mod settings;
 mod update;
 mod util;
@@ -39,27 +40,35 @@ pub(crate) fn error_log() -> Option<PathBuf> {
     settings::data_dir().map(|dir| dir.join("errores.log"))
 }
 
+/// Apunta un error en `errores.log`.
+pub(crate) fn log_error(text: &str) {
+    let Some(path) = error_log() else {
+        return;
+    };
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        let _ = writeln!(
+            f,
+            "--- Ondalia {} (Unix {})\n{text}\n",
+            env!("CARGO_PKG_VERSION"),
+            util::now_unix(),
+        );
+    }
+}
+
 fn install_panic_log() {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        if let Some(path) = error_log() {
-            if let Some(dir) = path.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-            if let Ok(mut f) = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&path)
-            {
-                let _ = writeln!(
-                    f,
-                    "--- Ondalia {} (Unix {})\n{info}\n{}\n",
-                    env!("CARGO_PKG_VERSION"),
-                    util::now_unix(),
-                    std::backtrace::Backtrace::force_capture()
-                );
-            }
-        }
+        log_error(&format!(
+            "{info}\n{}",
+            std::backtrace::Backtrace::force_capture()
+        ));
         default_hook(info);
     }));
 }
@@ -113,6 +122,10 @@ fn spawn_player_ticker(app: tauri::AppHandle) {
 
 fn main() {
     install_panic_log();
+    if self_update::finish_if_asked() {
+        return;
+    }
+    self_update::clean_up();
     let dev = dev::DevOptions::from_env();
     let dev_active = dev.active();
     let settings = settings::Settings::load();
@@ -151,6 +164,9 @@ fn main() {
             commands::set_lang,
             commands::update_settings,
             commands::check_update,
+            commands::update_download,
+            commands::update_cancel,
+            commands::update_apply,
             commands::open_link,
             commands::app_close,
             commands::detect_players,

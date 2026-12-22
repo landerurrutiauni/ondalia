@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use crate::net;
+use crate::{net, self_update};
 
 const LATEST_API: &str = "https://api.github.com/repos/landerurrutiauni/ondalia/releases/latest";
 const RELEASES: &str = "https://github.com/landerurrutiauni/ondalia/releases/latest";
@@ -23,8 +23,10 @@ const ALLOWED: [&str; 2] = [
 #[serde(rename_all = "camelCase")]
 pub struct Update {
     pub version: String,
-    /// Página de la versión, para descargarla.
+    /// Página de la versión, para ver qué cambia o descargarla.
     pub url: String,
+    /// Esta copia puede ponerla sola (ver `self_update`).
+    pub can_install: bool,
 }
 
 /// La versión publicada más reciente, si es más nueva que esta. Da error si
@@ -40,7 +42,10 @@ pub fn latest(api: Option<&str>) -> Result<Option<Update>, String> {
     if serde_json::from_str::<serde_json::Value>(&text).is_err() {
         return Err("respuesta de GitHub no válida".into());
     }
-    Ok(check(&text, env!("CARGO_PKG_VERSION")))
+    Ok(check(&text, env!("CARGO_PKG_VERSION")).map(|u| Update {
+        can_install: u.can_install && self_update::supported(),
+        ..u
+    }))
 }
 
 fn check(json: &str, current: &str) -> Option<Update> {
@@ -56,9 +61,17 @@ fn check(json: &str, current: &str) -> Option<Update> {
         .as_str()
         .filter(|u| allowed(u))
         .unwrap_or(RELEASES);
+    // Las versiones firmadas llevan la lista de archivos y su firma. Si faltan
+    // (se está publicando aún), solo se ofrece la página.
+    let has = |name: &str| {
+        v["assets"]
+            .as_array()
+            .is_some_and(|list| list.iter().any(|a| a["name"].as_str() == Some(name)))
+    };
     Some(Update {
         version: version.to_owned(),
         url: url.to_owned(),
+        can_install: has(self_update::MANIFEST) && has(self_update::SIGNATURE),
     })
 }
 
@@ -76,7 +89,7 @@ fn parse(v: &str) -> Option<[u64; 3]> {
     parts.next().is_none().then_some(out)
 }
 
-fn newer(candidate: &str, current: &str) -> bool {
+pub fn newer(candidate: &str, current: &str) -> bool {
     matches!((parse(candidate), parse(current)), (Some(a), Some(b)) if a > b)
 }
 
@@ -159,9 +172,15 @@ mod tests {
             Some(Update {
                 version: "0.5.0".into(),
                 url: "https://github.com/landerurrutiauni/ondalia/releases/tag/v0.5.0".into(),
+                can_install: false,
             })
         );
         assert_eq!(check(json, "0.5.0"), None);
+        let signed =
+            r#"{"tag_name":"v0.7.0","assets":[{"name":"update.json"},{"name":"update.json.sig"}]}"#;
+        assert!(check(signed, "0.6.2").unwrap().can_install);
+        let unsigned = r#"{"tag_name":"v0.7.0","assets":[{"name":"update.json"}]}"#;
+        assert!(!check(unsigned, "0.6.2").unwrap().can_install);
         // Una página de otro sitio no se abre: se usa la de siempre.
         let other = r#"{"tag_name":"0.6.0","html_url":"https://ejemplo.com/x"}"#;
         assert_eq!(check(other, "0.5.0").unwrap().url, RELEASES);

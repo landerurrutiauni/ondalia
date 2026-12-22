@@ -19,6 +19,7 @@
   import ConfirmDialog from './components/ConfirmDialog.svelte';
   import CategoryChooser from './components/CategoryChooser.svelte';
   import PinDialog from './components/PinDialog.svelte';
+  import UpdateDialog from './components/UpdateDialog.svelte';
   import Toasts from './components/Toasts.svelte';
   import Intro from './components/Intro.svelte';
   import Home from './pages/Home.svelte';
@@ -142,6 +143,9 @@
   {/if}
   {#if app.pinDialog}
     <PinDialog mode={app.pinDialog} />
+  {/if}
+  {#if app.updateOpen && app.update}
+    <UpdateDialog update={app.update} />
   {/if}
   <Toasts />
 {/if}

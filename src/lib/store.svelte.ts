@@ -179,6 +179,7 @@ class AppState {
   detail = $state.raw<Item | null>(null);
   form = $state.raw<{ editing: Source | null } | null>(null);
   settingsOpen = $state(false);
+  updateOpen = $state(false);
   /** Ventana para elegir las categorías que se ven. */
   chooserOpen = $state(false);
   /** Ventana del PIN, si está abierta, y para qué. */
@@ -252,13 +253,27 @@ class AppState {
     }
     if (this.activeId) await this.loadLibrary(this.activeId);
     this.devAfterLoad();
+    if (init.updateFailed) this.toast(t('update.notApplied'), 12000);
     if (init.checkUpdates) {
-      this.checkUpdate().then((found) => found && this.toast(t('update.toast', { v: this.update!.version }), 6000));
+      this.checkUpdate().then((found) => found && !init.updateFailed && this.toast(t('update.toast', { v: this.update!.version }), 6000));
     }
   }
 
-  /** Abre la página de la versión nueva en el navegador. */
+  /** Ofrece poner la versión nueva o, si esta copia no puede, abre su página. */
   openUpdate() {
+    if (!this.update?.canInstall) return this.openUpdatePage();
+    this.settingsOpen = false;
+    this.updateOpen = true;
+  }
+
+  /** Cierra la app para poner la versión descargada, sin perder por dónde iba. */
+  async applyUpdate() {
+    await this.saveBeforeClose().catch(() => {});
+    await api.updateApply();
+  }
+
+  /** Abre la página de la versión nueva en el navegador. */
+  openUpdatePage() {
     if (this.update) api.openLink(this.update.url).catch((e) => this.toast(errorText(e)));
   }
 
