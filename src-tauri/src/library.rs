@@ -14,6 +14,7 @@ pub struct Loaded {
     pub warnings: Vec<String>,
 }
 
+/// Datos para entrar en una cuenta Xtream, si la lista lo es y se pueden leer.
 pub fn creds(src: &Source) -> Option<Creds> {
     match &src.kind {
         SourceKind::Xtream {
@@ -21,16 +22,17 @@ pub fn creds(src: &Source) -> Option<Creds> {
             username,
             password,
             output,
-        } => Some(Creds::new(server, username, password, output)),
+        } => Some(Creds::new(server, username, password.expose()?, output)),
         SourceKind::M3u { .. } => None,
     }
 }
 
 pub fn load_source(src: &Source, user_agent: &str) -> Result<Loaded, String> {
     let agent = net::agent(user_agent);
+    let secret = src.kind.secret().expose().ok_or_else(unreadable_secret)?;
     match &src.kind {
-        SourceKind::M3u { location } => {
-            let loc = location.trim();
+        SourceKind::M3u { .. } => {
+            let loc = secret.trim();
             let text = if loc.starts_with("http://") || loc.starts_with("https://") {
                 net::get_text(&agent, loc)?
             } else {
@@ -57,7 +59,7 @@ pub fn load_source(src: &Source, user_agent: &str) -> Result<Loaded, String> {
             })
         }
         SourceKind::Xtream { .. } => {
-            let creds = creds(src).expect("fuente Xtream");
+            let creds = creds(src).ok_or_else(unreadable_secret)?;
             let x = xtream::load(&agent, &creds)?;
             Ok(Loaded {
                 library: Library::build(x.items, x.category_order),
@@ -66,6 +68,15 @@ pub fn load_source(src: &Source, user_agent: &str) -> Result<Loaded, String> {
             })
         }
     }
+}
+
+fn unreadable_secret() -> String {
+    tr!(
+        "Windows no puede leer la contraseña o el enlace que se guardó para esta lista. Pasa si \
+         los datos vienen de otro ordenador o de otro usuario. Revisa la lista y escríbelo otra vez.",
+        "Windows can't read the password or link saved for this list. This happens when the data \
+         comes from another computer or user. Check the list and enter it again."
+    )
 }
 
 /// Explica por qué un enlace no devolvió canales, según lo que devolvió.

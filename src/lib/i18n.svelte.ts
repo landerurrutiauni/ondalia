@@ -192,7 +192,7 @@ const es = {
   'form.save': 'Guardar y cargar',
   'form.cancel': 'Cancelar',
   'form.delete': 'Eliminar lista',
-  'form.privacy': 'Los datos de acceso se guardan solo en este ordenador.',
+  'form.privacy': 'Las contraseñas y los enlaces se guardan cifrados y solo en este ordenador.',
 
   'confirm.deleteTitle': '¿Eliminar «{name}»?',
   'confirm.deleteBody':
@@ -511,7 +511,7 @@ const en: Record<Key, string> = {
   'form.save': 'Save and load',
   'form.cancel': 'Cancel',
   'form.delete': 'Delete list',
-  'form.privacy': 'Your sign-in details are stored only on this computer.',
+  'form.privacy': 'Passwords and links are stored encrypted, only on this computer.',
 
   'confirm.deleteTitle': 'Delete “{name}”?',
   'confirm.deleteBody':

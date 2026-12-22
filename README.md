@@ -120,7 +120,7 @@ La app se abre en el idioma de tu Windows. Puedes cambiarlo cuando quieras en **
 
 **Va lento con listas muy grandes.** Desactiva **Ajustes → Imágenes → Mostrar logos y carátulas**: la app deja de descargar las portadas.
 
-**¿Dónde se guardan mis listas?** Solo en tu ordenador, en `%APPDATA%\iptv-rs\data`, junto con lo que has visto (para **Seguir viendo**). Las contraseñas de Xtream se guardan sin cifrar, así que no compartas esa carpeta. Si la app se cierra por un error, ahí queda también un archivo `errores.log` que ayuda a encontrar el fallo.
+**¿Dónde se guardan mis listas?** Solo en tu ordenador, en `%APPDATA%\iptv-rs\data`, junto con lo que has visto (para **Seguir viendo**). Las contraseñas de Xtream y los enlaces de las listas M3U se guardan cifrados con tu cuenta de Windows: si copias la carpeta a otro ordenador, tendrás que volver a escribirlos. Si la app se cierra por un error, ahí queda también un archivo `errores.log` que ayuda a encontrar el fallo.
 
 **¿Hay versión para Mac o Linux?** De momento solo se publica el ejecutable de Windows. En otros sistemas se puede compilar desde el código (ver abajo), aunque el reproductor integrado solo está probado en Windows.
 
@@ -168,7 +168,7 @@ The app starts in your Windows language. Change it at any time in **Settings →
 - **A channel won't play**: try **Try again**. For Xtream accounts where no live channel plays, edit the list and switch the video format between **MPEG-TS** and **HLS**.
 - **The list won't load**: read the message. If the link works elsewhere, change the User-Agent in **Settings → Connection**.
 - **"The video engine is missing"**: reinstall Ondalia. In the portable version, check that the `vlc` folder is still next to `Ondalia.exe`.
-- **Your data** stays on your computer, in `%APPDATA%\iptv-rs\data`. Xtream passwords are stored unencrypted, so don't share that folder.
+- **Your data** stays on your computer, in `%APPDATA%\iptv-rs\data`. Xtream passwords and M3U links are encrypted with your Windows account, so if you copy that folder to another computer you'll have to enter them again.
 
 ---
 
@@ -266,6 +266,7 @@ Con estas variables de entorno se revisa la interfaz sin intervención manual. M
 | `src-tauri/src/player.rs` | Reproductor externo (mpv o VLC en su propia ventana) |
 | `scripts/vlc.mjs`, `src-tauri/vlc/` | Descarga de VLC y selección de los módulos que van con la app |
 | `src-tauri/src/settings.rs` | Ajustes en `settings.json`, con importación de los de versiones anteriores |
+| `src-tauri/src/secret.rs` | Cifrado de contraseñas y enlaces con la protección de datos de Windows (DPAPI) |
 | `src-tauri/src/history.rs` | Lo visto (`historial.json`): por dónde va cada película o episodio y los últimos canales |
 | `src-tauri/src/update.rs` | Aviso de versión nueva (pregunta a GitHub por la última publicada) y apertura de enlaces del proyecto |
 | `src-tauri/src/i18n.rs` | Mensajes del backend en los dos idiomas |

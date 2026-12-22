@@ -13,6 +13,7 @@ use crate::library::{self, AccountDto, ItemDto, LibraryDto};
 use crate::model::{Item, Kind, Library};
 use crate::playback::{Media, Session};
 use crate::player::{self, Detected, PlayerChoice};
+use crate::secret::Secret;
 use crate::settings::{Settings, Source, SourceKind, pin_hash};
 use crate::video::{Rect, VideoHost};
 use crate::xtream::{self, Season};
@@ -57,12 +58,12 @@ impl AppState {
                             SourceKind::Xtream {
                                 server,
                                 username,
-                                password,
+                                password: Secret::new(password),
                                 output: "m3u8".into(),
                             }
                         }
                         _ => SourceKind::M3u {
-                            location: demo.clone(),
+                            location: Secret::new(demo),
                         },
                     },
                 }],
@@ -188,7 +189,9 @@ impl From<&Source> for SourceDto {
             output: "ts".into(),
         };
         match &s.kind {
-            SourceKind::M3u { location } => dto.location = location.clone(),
+            SourceKind::M3u { location } => {
+                dto.location = location.expose().unwrap_or_default().to_owned();
+            }
             SourceKind::Xtream {
                 server,
                 username,
@@ -198,7 +201,7 @@ impl From<&Source> for SourceDto {
                 dto.kind = "xtream";
                 dto.server = server.clone();
                 dto.username = username.clone();
-                dto.password = password.clone();
+                dto.password = password.expose().unwrap_or_default().to_owned();
                 dto.output = output.clone();
             }
         }
@@ -393,7 +396,7 @@ fn default_name(kind: &SourceKind) -> String {
             server.split("://").nth(1).unwrap_or(server).to_owned()
         }
         SourceKind::M3u { location } => {
-            let loc = location.trim_end_matches('/');
+            let loc = location.expose().unwrap_or_default().trim_end_matches('/');
             if loc.contains("://") {
                 loc.split("://")
                     .nth(1)
@@ -433,7 +436,7 @@ pub fn save_source(state: State<'_, AppState>, form: SourceForm) -> Result<Sourc
         SourceKind::Xtream {
             server: xtream::normalize_server(&form.server),
             username: form.username.trim().to_owned(),
-            password: form.password.trim().to_owned(),
+            password: Secret::new(form.password.trim()),
             output: if form.m3u8 { "m3u8" } else { "ts" }.to_owned(),
         }
     } else {
@@ -444,7 +447,7 @@ pub fn save_source(state: State<'_, AppState>, form: SourceForm) -> Result<Sourc
             ));
         }
         SourceKind::M3u {
-            location: form.location.trim().to_owned(),
+            location: Secret::new(form.location.trim()),
         }
     };
     let name = if form.name.trim().is_empty() {

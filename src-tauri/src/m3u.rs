@@ -4,6 +4,8 @@
 //! `#EXTGRP`, `#EXTVLCOPT:http-user-agent/http-referrer` y cabeceras estilo Kodi
 //! (`url|User-Agent=...&Referer=...`).
 
+use sha2::{Digest, Sha256};
+
 use crate::model::{Item, Kind, StreamHeaders};
 use crate::util::percent_decode;
 
@@ -87,7 +89,7 @@ pub fn parse(text: &str) -> Playlist {
                 .or_else(|| pending_group.take())
                 .unwrap_or_default();
 
-            let mut item = Item::new(url.to_owned(), name, group, guess_kind(url));
+            let mut item = Item::new(item_id(url), name, group, guess_kind(url));
             item.url = Some(url.to_owned());
             item.logo = info.attr("tvg-logo").map(str::to_owned);
             item.epg_id = info.attr("tvg-id").map(str::to_owned);
@@ -103,6 +105,24 @@ pub fn parse(text: &str) -> Playlist {
     }
 
     Playlist { items, epg_url }
+}
+
+/// Clave de un elemento para los favoritos y el historial. No es el enlace
+/// porque se guarda en el disco, y el de muchos proveedores lleva dentro el
+/// usuario y la contraseña (`http://servidor/usuario/contraseña/123`).
+pub fn item_id(url: &str) -> String {
+    let hash = Sha256::digest(url.as_bytes());
+    let head = hash.first_chunk::<16>().expect("SHA-256 da 32 bytes");
+    format!("m3u:{:032x}", u128::from_be_bytes(*head))
+}
+
+/// Hasta la 0.6.1 la clave sí era el enlace. Devuelve la de ahora, o `None` si
+/// `id` ya es una clave de ahora o la de un elemento de Xtream.
+pub fn upgrade_id(id: &str) -> Option<String> {
+    let current = ["m3u:", "live:", "movie:", "series:"]
+        .iter()
+        .any(|prefix| id.starts_with(prefix));
+    (!current).then(|| item_id(id))
 }
 
 /// Separa la duración/atributos del título: el título va tras la primera coma
@@ -207,6 +227,20 @@ fn guess_kind(url: &str) -> Kind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ids_do_not_reveal_the_link() {
+        let url = "http://h:8080/usuario/secreto/12.ts";
+        let list = parse(&format!("#EXTM3U\n#EXTINF:-1,Uno\n{url}\n"));
+        let id = &list.items[0].id;
+        assert_eq!(id.len(), "m3u:".len() + 32);
+        assert!(!id.contains("secreto"));
+        // Lo guardado por versiones anteriores pasa a la misma clave.
+        assert_eq!(upgrade_id(url).as_ref(), Some(id));
+        assert_eq!(upgrade_id(id), None);
+        assert_eq!(upgrade_id("movie:12"), None);
+        assert_ne!(item_id(url), item_id("http://h:8080/usuario/secreto/13.ts"));
+    }
 
     const SAMPLE: &str = "\u{feff}#EXTM3U url-tvg=\"http://epg.example/guide.xml\"\r\n\
 #EXTINF:-1 tvg-id=\"la1.es\" tvg-name=\"La 1\" tvg-logo=\"http://logo/la1.png\" group-title=\"España, TDT\",La 1 HD\r\n\

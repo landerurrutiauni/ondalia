@@ -4,6 +4,8 @@
 //! usaban las versiones anteriores. La primera vez se importa lo que hubiera
 //! en `app.ron` (el formato de la versión con egui), así nadie pierde sus
 //! listas al actualizar.
+//!
+//! Las contraseñas y los enlaces de las listas van cifrados (ver `secret`).
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
@@ -11,8 +13,9 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::net;
 use crate::player::PlayerChoice;
+use crate::secret::Secret;
+use crate::{m3u, net};
 
 /// Carpeta de datos. El nombre `iptv-rs` es el de siempre: cambiarlo haría
 /// que los usuarios perdieran sus fuentes.
@@ -29,17 +32,27 @@ pub fn data_dir() -> Option<PathBuf> {
     base.map(|b| b.join("iptv-rs").join("data"))
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum SourceKind {
-    M3u {
-        location: String,
-    },
+    /// El enlace también es secreto: el de muchos proveedores lleva dentro el
+    /// usuario y la contraseña.
+    M3u { location: Secret },
     Xtream {
         server: String,
         username: String,
-        password: String,
+        password: Secret,
         output: String,
     },
+}
+
+impl SourceKind {
+    /// Lo que se guarda cifrado.
+    pub fn secret(&self) -> &Secret {
+        match self {
+            SourceKind::M3u { location } => location,
+            SourceKind::Xtream { password, .. } => password,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -70,6 +83,10 @@ pub struct Settings {
     pub hidden: HashMap<String, BTreeSet<String>>,
     /// Huella del PIN que protege las categorías ocultas (ver `pin_hash`).
     pub pin: Option<String>,
+    /// El archivo leído es de una versión anterior y hay que reescribirlo:
+    /// tiene contraseñas o enlaces sin cifrar.
+    #[serde(skip)]
+    pub outdated: bool,
 }
 
 impl Default for Settings {
@@ -88,6 +105,7 @@ impl Default for Settings {
             check_updates: true,
             hidden: HashMap::new(),
             pin: None,
+            outdated: false,
         }
     }
 }
@@ -127,6 +145,18 @@ impl Settings {
             .is_none_or(|id| !self.sources.iter().any(|x| &x.id == id))
         {
             self.active = self.sources.first().map(|x| x.id.clone());
+        }
+        // Hasta la 0.6.1, los enlaces y las contraseñas se guardaban sin
+        // cifrar, y los favoritos de una lista M3U eran sus enlaces.
+        self.outdated = self.sources.iter().any(|x| !x.kind.secret().is_encrypted());
+        for ids in self.favorites.values_mut() {
+            if ids.iter().any(|id| m3u::upgrade_id(id).is_some()) {
+                *ids = std::mem::take(ids)
+                    .into_iter()
+                    .map(|id| m3u::upgrade_id(&id).unwrap_or(id))
+                    .collect();
+                self.outdated = true;
+            }
         }
     }
 
@@ -229,6 +259,46 @@ mod tests {
         assert_eq!(s.volume, 40);
     }
 
+    /// Un `settings.json` de la 0.6.1 se convierte sin perder nada y sin que
+    /// quede ninguna contraseña a la vista.
+    #[cfg(windows)]
+    #[test]
+    fn encrypts_what_older_versions_left_in_plain_text() {
+        let old = r#"{
+            "sources": [
+                {"id":"x","name":"Casa","kind":{"Xtream":{"server":"http://h:8080","username":"u","password":"secreto1","output":"ts"}}},
+                {"id":"m","name":"Lista","kind":{"M3u":{"location":"http://h/get.php?username=u&password=secreto2"}}}
+            ],
+            "active": "m",
+            "favorites": {"x":["movie:7"],"m":["http://h/u/secreto2/1.ts","http://h/u/secreto2/2.ts"]},
+            "volume": 40
+        }"#;
+        let mut s: Settings = serde_json::from_str(old).unwrap();
+        s.repair();
+        assert!(s.outdated);
+
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(!json.contains("secreto"), "{json}");
+
+        let mut back: Settings = serde_json::from_str(&json).unwrap();
+        back.repair();
+        assert!(!back.outdated);
+        let secrets: Vec<_> = back
+            .sources
+            .iter()
+            .map(|x| x.kind.secret().expose().unwrap())
+            .collect();
+        assert_eq!(
+            secrets,
+            ["secreto1", "http://h/get.php?username=u&password=secreto2"]
+        );
+        assert_eq!(back.active.as_deref(), Some("m"));
+        assert_eq!(back.volume, 40);
+        assert!(back.favorites["x"].contains("movie:7"));
+        assert_eq!(back.favorites["m"].len(), 2);
+        assert!(back.favorites["m"].contains(&m3u::item_id("http://h/u/secreto2/1.ts")));
+    }
+
     #[test]
     fn repairs_a_missing_active_source() {
         let mut s = Settings {
@@ -236,7 +306,7 @@ mod tests {
                 id: "a".into(),
                 name: "A".into(),
                 kind: SourceKind::M3u {
-                    location: "x".into(),
+                    location: Secret::new("x"),
                 },
             }],
             active: Some("gone".into()),

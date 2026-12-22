@@ -16,6 +16,7 @@ mod net;
 mod people;
 mod playback;
 mod player;
+mod secret;
 mod settings;
 mod update;
 mod util;
@@ -115,6 +116,10 @@ fn main() {
     let dev = dev::DevOptions::from_env();
     let dev_active = dev.active();
     let settings = settings::Settings::load();
+    if settings.outdated && !dev_active {
+        // Lo que quedara sin cifrar se cifra ya, sin esperar a otro cambio.
+        let _ = settings.save();
+    }
     let lang = dev.lang.clone().unwrap_or_else(|| settings.lang.clone());
     i18n::set_english(lang == "en");
 

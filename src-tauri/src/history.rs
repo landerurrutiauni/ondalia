@@ -8,6 +8,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::m3u;
 use crate::settings::data_dir;
 
 /// Lo más que se recuerda por lista; lo más antiguo se olvida.
@@ -59,10 +60,27 @@ impl History {
         if !from_disk {
             return Self::default();
         }
-        data_dir()
+        let mut h: Self = data_dir()
             .and_then(|dir| std::fs::read_to_string(dir.join("historial.json")).ok())
             .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if h.upgrade_ids() {
+            let _ = h.save();
+        }
+        h
+    }
+
+    /// Hasta la 0.6.1, lo visto en una lista M3U se apuntaba con su enlace,
+    /// que puede llevar la contraseña. Devuelve si ha cambiado algo.
+    fn upgrade_ids(&mut self) -> bool {
+        let mut changed = false;
+        for entry in self.lists.values_mut().flatten() {
+            if let Some(id) = m3u::upgrade_id(&entry.item) {
+                entry.item = id;
+                changed = true;
+            }
+        }
+        changed
     }
 
     pub fn save(&self) -> Result<(), String> {
@@ -161,6 +179,20 @@ mod tests {
         let list = h.entries("a");
         assert_eq!(list.len(), MAX_PER_LIST);
         assert_eq!(list[0].item, format!("c{}", MAX_PER_LIST + 4));
+    }
+
+    #[test]
+    fn replaces_links_kept_by_older_versions() {
+        let url = "http://h/usuario/secreto/12.ts";
+        let mut h = History::default();
+        h.put("a", entry(url, None, 1));
+        h.put("b", entry("series:7", Some(1), 2));
+        assert!(h.upgrade_ids());
+        assert!(!serde_json::to_string(&h).unwrap().contains("secreto"));
+        let list = h.entries("a");
+        assert_eq!((&list[0].item, list[0].pos), (&m3u::item_id(url), 1000));
+        assert_eq!(h.entries("b")[0].item, "series:7");
+        assert!(!h.upgrade_ids());
     }
 
     #[test]
